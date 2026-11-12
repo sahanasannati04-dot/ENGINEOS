@@ -16,6 +16,7 @@ async def ingest_repository_job(
     repository_id: int,
 ) -> dict:
     db = SessionLocal()
+    workspace_id = None
 
     try:
         repository = db.get(
@@ -66,17 +67,36 @@ async def ingest_repository_job(
     except Exception:
         db.rollback()
 
-        repository = db.get(
-            Repository,
-            repository_id,
-        )
+        workspace_cleaned = workspace_id is None
 
-        if repository:
+        if workspace_id is not None:
             try:
+                workspace_service.delete_workspace(workspace_id)
+
+                # Verify that the workspace is actually absent.
+                workspace_cleaned = not workspace_service.workspace_exists(
+                    workspace_id
+                )
+
+            except Exception:
+                # Preserve the workspace reference if cleanup fails.
+                workspace_cleaned = False
+
+        try:
+            repository = db.get(
+                Repository,
+                repository_id,
+            )
+
+            if repository:
+                if workspace_cleaned:
+                    repository.workspace_id = None
+
                 repository_service.mark_failed(repository)
                 db.commit()
-            except Exception:
-                db.rollback()
+
+        except Exception:
+            db.rollback()
 
         raise
 
