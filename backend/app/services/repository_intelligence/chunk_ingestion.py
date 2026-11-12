@@ -1,3 +1,7 @@
+
+import math
+from numbers import Real
+
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -8,6 +12,34 @@ from app.services.repository_intelligence.embeddings import (
     GeminiEmbeddingProvider,
 )
 
+EMBEDDING_DIMENSIONS = 128
+
+def _validate_embeddings(
+    chunks: list,
+    embeddings: list[list[float]],
+) -> None:
+    if len(embeddings) != len(chunks):
+        raise ValueError(
+            "Embedding count does not match chunk count: "
+            f"expected {len(chunks)}, received {len(embeddings)}."
+        )
+
+    for index, embedding in enumerate(embeddings):
+        if len(embedding) != EMBEDDING_DIMENSIONS:
+            raise ValueError(
+                f"Embedding {index} has {len(embedding)} dimensions; "
+                f"expected {EMBEDDING_DIMENSIONS}."
+            )
+
+        for value in embedding:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Real)
+                or not math.isfinite(value)
+            ):
+                raise ValueError(
+                    f"Embedding {index} contains an invalid numeric value."
+                )
 
 def ingest_repository_chunks(
     db: Session,
@@ -19,34 +51,21 @@ def ingest_repository_chunks(
         embedding_provider
         or GeminiEmbeddingProvider(
             model="gemini-embedding-2",
-            dimensions=128,
+            dimensions=EMBEDDING_DIMENSIONS,
         )
     )
 
     chunks = chunk_repository(repository_path)
 
-    db.execute(
-        delete(CodeChunk).where(
-            CodeChunk.repository_id == repository_id
-        )
-    )
-
-    if not chunks:
-        db.commit()
-
-        return {
-            "repository_id": repository_id,
-            "chunks_created": 0,
-        }
-
+    # Generate and validate all embeddings before modifying existing data.
     embeddings = provider.embed_texts(
         [chunk.content for chunk in chunks]
     )
 
-    database_chunks = []
+    _validate_embeddings(chunks, embeddings)
 
-    for chunk, embedding in zip(chunks, embeddings):
-        database_chunk = CodeChunk(
+    database_chunks = [
+        CodeChunk(
             repository_id=repository_id,
             chunk_id=chunk.chunk_id,
             path=chunk.path,
@@ -57,11 +76,24 @@ def ingest_repository_chunks(
             end_line=chunk.end_line,
             embedding=embedding,
         )
+        for chunk, embedding in zip(chunks, embeddings)
+    ]
 
-        database_chunks.append(database_chunk)
+    try:
+        db.execute(
+            delete(CodeChunk).where(
+                CodeChunk.repository_id == repository_id
+            )
+        )
 
-    db.add_all(database_chunks)
-    db.commit()
+        if database_chunks:
+            db.add_all(database_chunks)
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
 
     return {
         "repository_id": repository_id,
