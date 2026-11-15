@@ -1,9 +1,28 @@
+
+import re
 from dataclasses import dataclass
 
 from app.services.repository_intelligence.vector_retrieval import (
     RetrievedCodeChunk,
     retrieve_similar_chunks,
 )
+
+
+def _code_fence(content: str) -> str:
+    """
+    Return a Markdown code fence longer than any
+    consecutive backtick sequence in the content.
+    """
+
+    longest_run = max(
+        (
+            len(match.group(0))
+            for match in re.finditer(r"`+", content)
+        ),
+        default=0,
+    )
+
+    return "`" * max(3, longest_run + 1)
 
 
 @dataclass
@@ -51,15 +70,17 @@ def build_rag_context(
 
         symbol = chunk.symbol_name or "anonymous"
 
+        fence = _code_fence(chunk.content)
+
         section = (
             f"### Context {index}\n"
             f"File: {location}\n"
             f"Symbol: {symbol}\n"
             f"Relevance score: {chunk.relevance_score:.4f}\n"
             f"Vector distance: {chunk.distance:.6f}\n\n"
-            f"```text\n"
+            f"{fence}text\n"
             f"{chunk.content}\n"
-            f"```\n"
+            f"{fence}\n"
         )
 
         context_sections.append(section)
