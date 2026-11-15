@@ -21,6 +21,7 @@ READ_ONLY_OPERATIONS = {
     "prepare",
 }
 
+
 def _is_state_changing_operation(
     tool_name: str,
     arguments: dict[str, Any],
@@ -31,6 +32,7 @@ def _is_state_changing_operation(
         in STATE_CHANGING_OPERATIONS
     )
 
+
 def _requires_approval(
     tool_name: str,
     arguments: dict[str, Any],
@@ -39,6 +41,7 @@ def _requires_approval(
         tool_name,
         arguments,
     )
+
 
 def _is_successful_apply(
     tool_name: str,
@@ -55,6 +58,7 @@ def _is_successful_apply(
         return False
 
     return result.get("applied") is True
+
 
 def _extract_modification_id(result: Any) -> int:
     if not isinstance(result, dict):
@@ -73,6 +77,7 @@ def _extract_modification_id(result: Any) -> int:
 
     return modification_id
 
+
 def _build_validation_arguments(
     repository_id: int,
     apply_result: Any,
@@ -84,6 +89,7 @@ def _build_validation_arguments(
             apply_result
         ),
     }
+
 
 def _build_prepared_operation_arguments(
     arguments: dict[str, Any],
@@ -154,6 +160,7 @@ def _build_prepared_operation_arguments(
 
     return updated_arguments
 
+
 def _validation_passed(result: Any) -> bool:
     if not isinstance(result, dict):
         return False
@@ -164,6 +171,7 @@ def _validation_passed(result: Any) -> bool:
         return False
 
     return validation.get("passed") is True
+
 
 def _validation_failed(result: Any) -> bool:
     if not isinstance(result, dict):
@@ -176,6 +184,7 @@ def _validation_failed(result: Any) -> bool:
 
     return validation.get("passed") is False
 
+
 def _is_same_selection(
     first: dict[str, Any] | None,
     second: dict[str, Any],
@@ -184,6 +193,7 @@ def _is_same_selection(
         return False
 
     return first == second
+
 
 def _is_terminal_repeated_search(
     tool_name: str,
@@ -196,6 +206,7 @@ def _is_terminal_repeated_search(
         return False
 
     return "matches" in result
+
 
 def _run_failure_recovery(
     db: Any,
@@ -218,6 +229,7 @@ def _run_failure_recovery(
 
     return recovery_service.build_result(context)
 
+
 def run_agent_tool(
     db: Any,
     repository_id: int,
@@ -238,12 +250,13 @@ def run_agent_tool(
     recovery_attempts = 0
 
     for _ in range(MAX_AGENT_STEPS):
-        # Tool selection uses the user request and conversation
-        # history. Database and repository context are supplied
-        # separately to the actual tool execution layer.
+        # Gemini receives the original request, conversation history,
+        # and all completed tool steps so it can choose the next
+        # useful operation based on actual execution results.
         selection = select_tool(
             user_request=user_request,
             conversation_context=conversation_context,
+            execution_history=steps,
         )
 
         if not isinstance(selection, dict):

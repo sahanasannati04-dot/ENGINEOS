@@ -1,3 +1,5 @@
+
+from copy import deepcopy
 from unittest.mock import Mock, patch
 
 from app.services.agent_tool_orchestrator import (
@@ -807,3 +809,91 @@ def test_failure_recovery_is_not_triggered_after_successful_validation():
     )
     assert len(result["steps"]) == 2
     mock_recovery.assert_not_called()
+
+
+def test_execution_history_is_passed_to_next_tool_selection():
+    selections = [
+        {
+            "action": "tool_call",
+            "tool_name": "search_code",
+            "arguments": {
+                "query": "booking conflict",
+                "limit": 5,
+            },
+        },
+        {
+            "action": "tool_call",
+            "tool_name": "inspect_file",
+            "arguments": {
+                "file_path": "hotel/views.py",
+            },
+        },
+        {
+            "action": "direct_answer",
+        },
+    ]
+
+    search_result = {
+        "matches": [
+            {
+                "path": "hotel/views.py",
+                "symbol_name": "room_has_booking_conflict",
+            }
+        ],
+        "message": "Relevant function found.",
+    }
+
+    inspect_result = {
+        "path": "hotel/views.py",
+        "content": "def room_has_booking_conflict(): pass",
+    }
+
+    captured_histories = []
+    selection_index = 0
+
+    def fake_select_tool(**kwargs):
+        nonlocal selection_index
+
+        captured_histories.append(
+            deepcopy(kwargs["execution_history"])
+        )
+
+        selection = selections[selection_index]
+        selection_index += 1
+
+        return selection
+
+    with patch(
+        "app.services.agent_tool_orchestrator.select_tool",
+        side_effect=fake_select_tool,
+    ), patch(
+        "app.services.agent_tool_orchestrator.execute_tool",
+        side_effect=[
+            search_result,
+            inspect_result,
+        ],
+    ):
+        result = run_agent_tool(
+            db=None,
+            repository_id=1,
+            user_request="Find and inspect the booking conflict function.",
+        )
+
+    assert result["action"] == "tool_call"
+    assert len(result["steps"]) == 2
+
+    # First selection starts with empty execution history.
+    assert captured_histories[0] == []
+
+    # Second selection receives the first completed step.
+    history = captured_histories[1]
+
+    assert len(history) == 1
+    assert history[0]["tool_name"] == "search_code"
+    assert history[0]["arguments"] == {
+        "query": "booking conflict",
+        "limit": 5,
+        "db": None,
+        "repository_id": 1,
+    }
+    assert history[0]["result"] == search_result

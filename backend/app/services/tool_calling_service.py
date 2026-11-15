@@ -1,4 +1,6 @@
+
 import json
+from typing import Any
 
 from app.services.llm.gemini_provider import GeminiProvider
 from app.services.tools.tool_schemas import TOOL_SCHEMAS
@@ -38,6 +40,13 @@ Rules:
 - Include only arguments required by the selected tool.
 - Use the conversation history to resolve references such as "it",
   "this function", "that bug", or "the conflict check".
+- Use the agent execution history to understand which tools have
+  already run and what their results revealed.
+- Do not repeat a completed tool call when its result already
+  provides the required information.
+- Use the results of previous tools to choose the next useful step.
+- If a previous search identifies a relevant file, inspect that file
+  when more implementation detail is needed.
 - If the current request refers to repository code discussed earlier,
   select the appropriate repository tool.
 - Prefer a repository tool over a direct answer whenever the request
@@ -57,8 +66,6 @@ Rules:
 """
 
 
-# AI-facing schema names are mapped to the existing executable
-# tool names used by the tool registry.
 TOOL_NAME_ALIASES = {
     "code_search": "search_code",
     "repository_inspection": "inspect_repository",
@@ -87,15 +94,127 @@ def _normalize_tool_name(
     )
 
 
+def _format_execution_history(
+    execution_history: list[dict[str, Any]] | None,
+) -> str:
+    """
+    Format completed agent steps for the next tool-selection request.
+
+    Database sessions are deliberately excluded. Results are converted
+    to strings safely and bounded to avoid excessively large prompts.
+
+    Recent steps receive priority when the total history exceeds the
+    prompt budget. Retained steps remain in chronological order.
+    """
+
+    if not execution_history:
+        return ""
+
+    formatted_steps = []
+
+    for index, step in enumerate(execution_history, start=1):
+        if not isinstance(step, dict):
+            continue
+
+        arguments = step.get("arguments", {})
+
+        if not isinstance(arguments, dict):
+            arguments = {}
+
+        safe_arguments = {
+            key: value
+            for key, value in arguments.items()
+            if key != "db"
+        }
+
+        formatted_step = {
+            "step": index,
+            "tool_name": step.get("tool_name"),
+            "arguments": safe_arguments,
+            "result": step.get("result"),
+        }
+
+        try:
+            serialized_step = json.dumps(
+                formatted_step,
+                indent=2,
+                default=str,
+            )
+        except (TypeError, ValueError):
+            serialized_step = str(formatted_step)
+
+        if len(serialized_step) > 6000:
+            serialized_step = (
+                serialized_step[:6000]
+                + "\n... result truncated ..."
+            )
+
+        formatted_steps.append(serialized_step)
+
+    if not formatted_steps:
+        return ""
+
+    total_limit = 16000
+    omission_notice = "... older execution steps omitted ..."
+
+    selected_steps = []
+    current_length = 0
+
+    # Reserve space for the omission notice and separator.
+    content_limit = (
+        total_limit - len(omission_notice) - 2
+    )
+
+    # Retain the newest steps first.
+    for serialized_step in reversed(formatted_steps):
+        separator_length = 2 if selected_steps else 0
+
+        required_length = (
+            current_length
+            + separator_length
+            + len(serialized_step)
+        )
+
+        if required_length > content_limit:
+            break
+
+        selected_steps.append(serialized_step)
+        current_length = required_length
+
+    # Restore chronological order.
+    selected_steps.reverse()
+
+    if not selected_steps:
+        return ""
+
+    history_text = "\n\n".join(selected_steps)
+
+    if len(selected_steps) < len(formatted_steps):
+        history_text = (
+            omission_notice
+            + "\n\n"
+            + history_text
+        )
+
+    return (
+        "Agent execution history:\n"
+        f"{history_text}"
+    )
+
+
 def select_tool(
     user_request: str,
     conversation_context: str = "",
+    execution_history: list[dict[str, Any]] | None = None,
 ) -> dict:
     """
     Ask Gemini whether a repository engineering tool is required.
 
     The AI-facing schema names are normalized into the existing
     executable tool registry names before returning the selection.
+
+    Completed agent execution steps are included so Gemini can
+    select the next tool using the results of previous tools.
     """
 
     if not user_request.strip():
@@ -115,15 +234,29 @@ def select_tool(
 
     provider = GeminiProvider()
 
-    prompt = user_request
+    prompt_parts = []
 
     if conversation_context.strip():
-        prompt = (
-            f"Conversation history:\n"
-            f"{conversation_context}\n\n"
-            f"Current user request:\n"
-            f"{user_request}"
+        prompt_parts.append(
+            "Conversation history:\n"
+            f"{conversation_context}"
         )
+
+    formatted_execution_history = _format_execution_history(
+        execution_history
+    )
+
+    if formatted_execution_history:
+        prompt_parts.append(
+            formatted_execution_history
+        )
+
+    prompt_parts.append(
+        "Current user request:\n"
+        f"{user_request}"
+    )
+
+    prompt = "\n\n".join(prompt_parts)
 
     response = provider.generate(
         prompt=prompt,

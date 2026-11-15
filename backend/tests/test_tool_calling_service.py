@@ -1,9 +1,11 @@
+
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from app.services.tool_calling_service import (
+    _format_execution_history,
     select_tool,
 )
 
@@ -224,11 +226,153 @@ def test_conversation_context_is_passed_to_provider():
 
     assert captured["system_prompt"] is not None
 
-    # The Gemini-facing schema uses the canonical schema name.
     assert "symbol_inspection" in captured["system_prompt"]
 
-    # The executable registry name is not required in the
-    # Gemini-facing prompt.
     assert '"name": "symbol_inspection"' in (
         captured["system_prompt"]
     )
+
+
+def test_execution_history_is_passed_to_provider_without_db_session():
+    captured = {}
+
+    def fake_generate(
+        prompt,
+        system_prompt=None,
+    ):
+        captured["prompt"] = prompt
+
+        return (
+            '{"action": "tool_call", '
+            '"tool_name": "inspect_symbol", '
+            '"arguments": {"symbol_name": '
+            '"room_has_booking_conflict"}}'
+        )
+
+    fake_provider = SimpleNamespace(
+        generate=fake_generate
+    )
+
+    execution_history = [
+        {
+            "tool_name": "search_code",
+            "arguments": {
+                "query": "room booking conflict",
+                "repository_id": 1,
+                "db": "SENSITIVE_DATABASE_SESSION",
+            },
+            "result": {
+                "matches": [
+                    {
+                        "file_path": "hotel/views.py",
+                        "symbol_name": "room_has_booking_conflict",
+                    }
+                ],
+                "message": "Relevant function found.",
+            },
+        }
+    ]
+
+    with patch(
+        "app.services.tool_calling_service.GeminiProvider",
+        return_value=fake_provider,
+    ):
+        result = select_tool(
+            user_request="Inspect the function found in the search.",
+            execution_history=execution_history,
+        )
+
+    assert result["action"] == "tool_call"
+
+    prompt = captured["prompt"]
+
+    assert "Agent execution history:" in prompt
+    assert "search_code" in prompt
+    assert "room booking conflict" in prompt
+    assert "hotel/views.py" in prompt
+    assert "room_has_booking_conflict" in prompt
+    assert "Relevant function found." in prompt
+    assert "Current user request:" in prompt
+    assert "Inspect the function found in the search." in prompt
+
+    assert "SENSITIVE_DATABASE_SESSION" not in prompt
+
+
+def test_execution_history_is_empty_when_no_steps_exist():
+    assert _format_execution_history(None) == ""
+    assert _format_execution_history([]) == ""
+
+
+def test_execution_history_preserves_newest_steps_when_limit_is_reached():
+    execution_history = [
+        {
+            "tool_name": "old_search",
+            "arguments": {},
+            "result": {
+                "content": "OLD_RESULT_" + ("A" * 7000),
+            },
+        },
+        {
+            "tool_name": "middle_inspection",
+            "arguments": {},
+            "result": {
+                "content": "MIDDLE_RESULT_" + ("B" * 7000),
+            },
+        },
+        {
+            "tool_name": "latest_inspection",
+            "arguments": {},
+            "result": {
+                "content": "LATEST_RESULT_" + ("C" * 7000),
+            },
+        },
+    ]
+
+    formatted = _format_execution_history(
+        execution_history
+    )
+
+    assert len(formatted) <= 16000 + len(
+        "Agent execution history:\n"
+    )
+
+    assert "latest_inspection" in formatted
+    assert "LATEST_RESULT_" in formatted
+
+    # Recent steps should be prioritized over old steps.
+    assert "middle_inspection" in formatted
+    assert "MIDDLE_RESULT_" in formatted
+
+    assert "old_search" not in formatted
+    assert "OLD_RESULT_" not in formatted
+
+
+def test_execution_history_keeps_steps_in_chronological_order():
+    execution_history = [
+        {
+            "tool_name": "first_tool",
+            "arguments": {},
+            "result": {"message": "First result"},
+        },
+        {
+            "tool_name": "second_tool",
+            "arguments": {},
+            "result": {"message": "Second result"},
+        },
+        {
+            "tool_name": "third_tool",
+            "arguments": {},
+            "result": {"message": "Third result"},
+        },
+    ]
+
+    formatted = _format_execution_history(
+        execution_history
+    )
+
+    first_position = formatted.index("first_tool")
+    second_position = formatted.index("second_tool")
+    third_position = formatted.index("third_tool")
+
+    assert first_position < second_position
+    assert second_position < third_position
