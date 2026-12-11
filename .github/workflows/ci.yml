@@ -171,6 +171,9 @@ jobs:
       - name: ESLint
         run: npm run lint
 
+      - name: Generate Next.js types
+        run: npx --no-install next typegen
+
       - name: TypeScript
         run: npx --no-install tsc --noEmit
 
