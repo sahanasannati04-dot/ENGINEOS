@@ -11,6 +11,8 @@ An AI-powered full-stack engineering platform for repository intelligence, intel
 ![Docker](https://img.shields.io/badge/Docker-Sandbox-2496ED?style=flat-square&logo=docker)
 ![Tests](https://img.shields.io/badge/Tests-794_Passed-success?style=flat-square)
 
+![CI](https://github.com/sahanasannati04-dot/ENGINEOS/actions/workflows/ci.yml/badge.svg)
+
 ## Overview
 
 ENGINEOS integrates retrieval-augmented generation (RAG), semantic code search, AI agent orchestration, human-approved code modifications, and isolated test execution within a unified developer workspace.
@@ -101,8 +103,8 @@ Python 3.13, Node.js 24, Git, PostgreSQL with pgvector, Redis, Docker, and a Goo
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/sahanasannati04-dot/AI-Software-Engineering-Agent-Platform.git
-cd AI-Software-Engineering-Agent-Platform
+git clone https://github.com/sahanasannati04-dot/ENGINEOS.git
+cd ENGINEOS
 ```
 
 ### 2. Configure the Backend
@@ -217,9 +219,14 @@ Sensitive credentials must remain outside version control.
 
 ## Project Status
 
-Core functionality and end-to-end engineering workflows have been verified locally.
+Core functionality, end-to-end engineering workflows, and hosted GitHub Actions CI have been successfully verified.
 
-Repository intelligence primarily supports Python source code. AI operations depend on external model availability, and full crash-atomic recovery, hosted CI verification, and independent production security assessment remain pending.
+- Backend regression tests: 794 passed
+- Backend and frontend CI: Passed
+- Engineering workflow: 7/7 tasks completed
+- Cloud deployment: Pending
+
+Repository intelligence primarily supports Python source code. AI operations depend on external model availability. Full crash-atomic recovery, large-scale performance testing, and independent production security assessment remain pending.
 
 ## Developer
 
