@@ -54,9 +54,7 @@ def test_valid_direct_answer_is_parsed():
         "app.services.tool_calling_service.GeminiProvider",
         return_value=fake_provider,
     ):
-        result = select_tool(
-            "What is Python?"
-        )
+        result = select_tool("What is Python?")
 
     assert result == {
         "action": "direct_answer",
@@ -65,9 +63,7 @@ def test_valid_direct_answer_is_parsed():
 
 def test_invalid_json_raises_error():
     fake_provider = SimpleNamespace(
-        generate=lambda prompt, system_prompt=None: (
-            "not valid json"
-        )
+        generate=lambda prompt, system_prompt=None: "not valid json"
     )
 
     with patch(
@@ -78,9 +74,7 @@ def test_invalid_json_raises_error():
             RuntimeError,
             match="invalid tool-selection JSON",
         ):
-            select_tool(
-                "Inspect the repository."
-            )
+            select_tool("Inspect the repository.")
 
 
 def test_invalid_action_raises_error():
@@ -98,9 +92,7 @@ def test_invalid_action_raises_error():
             RuntimeError,
             match="invalid tool-selection action",
         ):
-            select_tool(
-                "Inspect the repository."
-            )
+            select_tool("Inspect the repository.")
 
 
 def test_unknown_tool_raises_error():
@@ -120,9 +112,30 @@ def test_unknown_tool_raises_error():
             RuntimeError,
             match="unknown tool",
         ):
-            select_tool(
-                "Inspect the repository."
-            )
+            select_tool("Inspect the repository.")
+
+
+def test_removed_modification_validation_tool_is_rejected():
+    fake_provider = SimpleNamespace(
+        generate=lambda prompt, system_prompt=None: (
+            '{"action": "tool_call", '
+            '"tool_name": "modification_validation", '
+            '"arguments": {'
+            '"repository_id": 1, '
+            '"modification_id": 1'
+            '}}'
+        )
+    )
+
+    with patch(
+        "app.services.tool_calling_service.GeminiProvider",
+        return_value=fake_provider,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="unknown tool",
+        ):
+            select_tool("Validate the applied modification.")
 
 
 def test_missing_tool_name_raises_error():
@@ -141,9 +154,7 @@ def test_missing_tool_name_raises_error():
             RuntimeError,
             match="did not provide a tool name",
         ):
-            select_tool(
-                "Inspect the repository."
-            )
+            select_tool("Inspect the repository.")
 
 
 def test_invalid_tool_arguments_raise_error():
@@ -163,18 +174,13 @@ def test_invalid_tool_arguments_raise_error():
             RuntimeError,
             match="invalid tool arguments",
         ):
-            select_tool(
-                "Inspect the repository."
-            )
+            select_tool("Inspect the repository.")
 
 
 def test_conversation_context_is_passed_to_provider():
     captured = {}
 
-    def fake_generate(
-        prompt,
-        system_prompt=None,
-    ):
+    def fake_generate(prompt, system_prompt=None):
         captured["prompt"] = prompt
         captured["system_prompt"] = system_prompt
 
@@ -185,9 +191,7 @@ def test_conversation_context_is_passed_to_provider():
             '"room_has_booking_conflict"}}'
         )
 
-    fake_provider = SimpleNamespace(
-        generate=fake_generate
-    )
+    fake_provider = SimpleNamespace(generate=fake_generate)
 
     with patch(
         "app.services.tool_calling_service.GeminiProvider",
@@ -203,43 +207,20 @@ def test_conversation_context_is_passed_to_provider():
 
     assert result["action"] == "tool_call"
     assert result["tool_name"] == "inspect_symbol"
-
-    assert (
-        "Conversation history:"
-        in captured["prompt"]
-    )
-
-    assert (
-        "Find the booking conflict function."
-        in captured["prompt"]
-    )
-
-    assert (
-        "Current user request:"
-        in captured["prompt"]
-    )
-
-    assert (
-        "Explain that function."
-        in captured["prompt"]
-    )
-
+    assert "Conversation history:" in captured["prompt"]
+    assert "Find the booking conflict function." in captured["prompt"]
+    assert "Current user request:" in captured["prompt"]
+    assert "Explain that function." in captured["prompt"]
     assert captured["system_prompt"] is not None
-
     assert "symbol_inspection" in captured["system_prompt"]
-
-    assert '"name": "symbol_inspection"' in (
-        captured["system_prompt"]
-    )
+    assert '"name": "symbol_inspection"' in captured["system_prompt"]
+    assert '"name": "modification_validation"' not in captured["system_prompt"]
 
 
 def test_execution_history_is_passed_to_provider_without_db_session():
     captured = {}
 
-    def fake_generate(
-        prompt,
-        system_prompt=None,
-    ):
+    def fake_generate(prompt, system_prompt=None):
         captured["prompt"] = prompt
 
         return (
@@ -249,9 +230,7 @@ def test_execution_history_is_passed_to_provider_without_db_session():
             '"room_has_booking_conflict"}}'
         )
 
-    fake_provider = SimpleNamespace(
-        generate=fake_generate
-    )
+    fake_provider = SimpleNamespace(generate=fake_generate)
 
     execution_history = [
         {
@@ -294,7 +273,6 @@ def test_execution_history_is_passed_to_provider_without_db_session():
     assert "Relevant function found." in prompt
     assert "Current user request:" in prompt
     assert "Inspect the function found in the search." in prompt
-
     assert "SENSITIVE_DATABASE_SESSION" not in prompt
 
 
@@ -308,41 +286,27 @@ def test_execution_history_preserves_newest_steps_when_limit_is_reached():
         {
             "tool_name": "old_search",
             "arguments": {},
-            "result": {
-                "content": "OLD_RESULT_" + ("A" * 7000),
-            },
+            "result": {"content": "OLD_RESULT_" + ("A" * 7000)},
         },
         {
             "tool_name": "middle_inspection",
             "arguments": {},
-            "result": {
-                "content": "MIDDLE_RESULT_" + ("B" * 7000),
-            },
+            "result": {"content": "MIDDLE_RESULT_" + ("B" * 7000)},
         },
         {
             "tool_name": "latest_inspection",
             "arguments": {},
-            "result": {
-                "content": "LATEST_RESULT_" + ("C" * 7000),
-            },
+            "result": {"content": "LATEST_RESULT_" + ("C" * 7000)},
         },
     ]
 
-    formatted = _format_execution_history(
-        execution_history
-    )
+    formatted = _format_execution_history(execution_history)
 
-    assert len(formatted) <= 16000 + len(
-        "Agent execution history:\n"
-    )
-
+    assert len(formatted) <= 16000 + len("Agent execution history:\n")
     assert "latest_inspection" in formatted
     assert "LATEST_RESULT_" in formatted
-
-    # Recent steps should be prioritized over old steps.
     assert "middle_inspection" in formatted
     assert "MIDDLE_RESULT_" in formatted
-
     assert "old_search" not in formatted
     assert "OLD_RESULT_" not in formatted
 
@@ -366,9 +330,7 @@ def test_execution_history_keeps_steps_in_chronological_order():
         },
     ]
 
-    formatted = _format_execution_history(
-        execution_history
-    )
+    formatted = _format_execution_history(execution_history)
 
     first_position = formatted.index("first_tool")
     second_position = formatted.index("second_tool")

@@ -1,3 +1,8 @@
+import logging
+from time import perf_counter
+
+logger = logging.getLogger("engineos.performance")
+
 from app.services.agent_intent_service import classify_intent
 from app.services.agent_response_service import answer_with_tools
 from app.services.conversation_context_service import (
@@ -33,7 +38,6 @@ def answer_agent_question(
     # 1. Detect user intent
     # ---------------------------------------------------------
 
-    intent_result = classify_intent(question)
 
     # ---------------------------------------------------------
     # 2. Validate conversation ownership
@@ -68,6 +72,16 @@ def answer_agent_question(
     # 3. Build conversation context
     # ---------------------------------------------------------
 
+    request_started = perf_counter()
+    intent_started = perf_counter()
+
+    intent_result = classify_intent(question)
+
+    logger.info(
+        "Agent intent classification: %.3fs",
+        perf_counter() - intent_started,
+    )
+
     conversation_context = ""
 
     if conversation is not None:
@@ -87,6 +101,9 @@ def answer_agent_question(
         repository_id=repository_id,
         user_request=question,
         conversation_context=conversation_context,
+        require_repository_evidence=(
+            intent_result.intent.value != "general_question"
+        ),
     )
 
     # ---------------------------------------------------------
@@ -107,11 +124,17 @@ def answer_agent_question(
             conversation_id=conversation.id,
             role="assistant",
             content=result["answer"],
+            tool_steps=result.get("steps", []),
         )
 
     # ---------------------------------------------------------
     # 6. Return structured result
     # ---------------------------------------------------------
+
+    logger.info(
+        "Agent request pipeline completed: %.3fs",
+        perf_counter() - request_started,
+    )
 
     return {
         "answer": result["answer"],

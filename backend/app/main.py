@@ -11,15 +11,28 @@ app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="AI-powered software engineering automation platform",
+    debug=settings.debug,
+    docs_url=(
+        None
+        if settings.environment.strip().lower() == "production"
+        else "/docs"
+    ),
+    redoc_url=(
+        None
+        if settings.environment.strip().lower() == "production"
+        else "/redoc"
+    ),
+    openapi_url=(
+        None
+        if settings.environment.strip().lower() == "production"
+        else "/openapi.json"
+    ),
 )
 
 # Allow the local Next.js frontend to call the FastAPI backend.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=settings.allowed_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

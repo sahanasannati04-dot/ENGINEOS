@@ -1,4 +1,8 @@
-from pydantic import BaseModel, ConfigDict, HttpUrl
+from pydantic import BaseModel, ConfigDict, HttpUrl, field_validator
+
+from app.services.repository.url_security import (
+    validate_repository_url,
+)
 from datetime import datetime
 
 class RepositoryCreate(BaseModel):
@@ -6,6 +10,12 @@ class RepositoryCreate(BaseModel):
     url: HttpUrl
     default_branch: str = "main"
     language: str | None = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value):
+        validate_repository_url(str(value))
+        return value
 
 
 class RepositoryResponse(BaseModel):

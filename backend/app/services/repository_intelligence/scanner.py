@@ -48,6 +48,13 @@ def scan_repository(repository_path: str) -> RepositorySnapshot:
         ):
             continue
 
+        if (
+            path.is_symlink()
+            or path.is_junction()
+            or not path.resolve().is_relative_to(root.resolve())
+        ):
+            continue
+
         if path.is_dir():
             directories.append(str(relative_path))
 

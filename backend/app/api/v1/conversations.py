@@ -33,6 +33,28 @@ def create_new_conversation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if conversation_data.repository_id is not None:
+        from sqlalchemy import select
+
+        from app.models.project import Project
+        from app.models.repository import Repository
+
+        repository = db.scalar(
+            select(Repository)
+            .join(Project)
+            .where(
+                Repository.id
+                == conversation_data.repository_id,
+                Project.owner_id == current_user.id,
+            )
+        )
+
+        if repository is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Repository not found.",
+            )
+
     conversation = create_conversation(
         db=db,
         user_id=current_user.id,
@@ -91,10 +113,16 @@ def create_conversation_message(
             detail="Conversation not found.",
         )
 
-    if role not in {"user", "assistant"}:
+    if role != "user":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Role must be either 'user' or 'assistant'.",
+            detail="Clients may only submit user messages.",
+        )
+
+    if len(content) > 20000:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Message content exceeds the allowed length.",
         )
 
     if not content.strip():
@@ -111,3 +139,49 @@ def create_conversation_message(
     )
 
     return message
+
+
+
+@router.get(
+    "/repository/{repository_id}",
+    response_model=list[ConversationResponse],
+)
+def list_repository_conversations(
+    repository_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from sqlalchemy import select
+
+    from app.models.conversation import Conversation
+    from app.models.project import Project
+    from app.models.repository import Repository
+
+    repository = db.scalar(
+        select(Repository)
+        .join(Project)
+        .where(
+            Repository.id == repository_id,
+            Project.owner_id == current_user.id,
+        )
+    )
+
+    if repository is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Repository not found.",
+        )
+
+    conversations = db.scalars(
+        select(Conversation)
+        .where(
+            Conversation.repository_id == repository_id,
+            Conversation.user_id == current_user.id,
+        )
+        .order_by(
+            Conversation.updated_at.desc(),
+            Conversation.id.desc(),
+        )
+    ).all()
+
+    return list(conversations)

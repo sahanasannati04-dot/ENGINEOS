@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
-from app.db.session import get_db
+from app.db.session import get_db, engine
 from app.models.project import Project
 from app.models.repository import Repository
 from app.models.user import User
@@ -95,7 +95,7 @@ async def create_repository(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
                 "Repository was created, but the ingestion "
-                f"job could not be queued: {exc}"
+                "job could not be queued. Please try again later."
             ),
         ) from exc
 
@@ -239,14 +239,81 @@ def delete_repository(
             detail="Repository not found.",
         )
 
-    workspace_id = repository.workspace_id
+    # Release the initial read transaction before
+    # acquiring the repository-level advisory lock.
+    db.rollback()
 
-    db.delete(repository)
-    db.commit()
+    with engine.connect() as connection:
+        acquired = connection.execute(
+            text(
+                "SELECT pg_try_advisory_lock(731902, :repository_id)"
+            ),
+            {"repository_id": repository_id},
+        ).scalar_one()
 
-    if workspace_id:
-        workspace_service.delete_workspace(
-            workspace_id
-        )
+        connection.commit()
+
+        if not acquired:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Repository indexing is currently active.",
+            )
+
+        try:
+            # Recheck ownership and state after acquiring the lock.
+            repository = db.scalar(
+                select(Repository)
+                .join(Project)
+                .where(
+                    Repository.id == repository_id,
+                    Project.owner_id == current_user.id,
+                )
+                .with_for_update(of=Repository)
+            )
+
+            if not repository:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Repository not found.",
+                )
+
+            if repository.status in {
+                "pending", "cloning", "connected", "analyzing"
+            }:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Repository ingestion must finish or "
+                        "be recovered before deletion."
+                    ),
+                )
+
+            workspace_id = repository.workspace_id
+
+            db.delete(repository)
+            db.commit()
+
+            if workspace_id:
+                workspace_service.delete_workspace(
+                    workspace_id
+                )
+
+        except Exception:
+            db.rollback()
+            raise
+
+        finally:
+            try:
+                connection.execute(
+                    text(
+                        "SELECT pg_advisory_unlock(731902, :repository_id)"
+                    ),
+                    {"repository_id": repository_id},
+                )
+                connection.commit()
+
+            except BaseException:
+                connection.invalidate()
+                raise
 
     return None

@@ -38,10 +38,13 @@ class ModificationValidationService:
         modification_id: int,
     ) -> CodeModification:
         modification = db.scalar(
-            select(CodeModification).where(
+            select(CodeModification)
+            .where(
                 CodeModification.id == modification_id,
                 CodeModification.repository_id == repository_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         if not modification:
@@ -127,8 +130,10 @@ class ModificationValidationService:
 
         if outcome.validation.passed:
             modification.status = "validated"
+            modification.recovery_status = "not_started"
         else:
             modification.status = "validation_failed"
+            modification.recovery_status = "pending"
 
         db.commit()
         db.refresh(modification)

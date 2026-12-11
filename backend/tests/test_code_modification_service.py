@@ -69,6 +69,7 @@ def test_prepare_modification_generates_diff_without_writing_file(
     assert result.diff != ""
     assert "-    return 'hello'" in result.diff
     assert "+    return 'hello world'" in result.diff
+    assert result.is_new_file is False
 
     actual_content = (
         repository / "app.py"
@@ -77,27 +78,13 @@ def test_prepare_modification_generates_diff_without_writing_file(
     assert actual_content == result.original_content
 
 
-def test_identical_content_produces_empty_diff(
-    service,
-    repository,
-):
-    original_content = (
-        repository / "app.py"
-    ).read_text(encoding="utf-8")
+def test_identical_content_is_rejected(service, repository):
+    target = repository / "app.py"
+    original = target.read_text(encoding="utf-8")
+    with pytest.raises(CodeModificationValidationError, match="no changes"):
+        service.prepare_modification(str(repository), "app.py", original)
+    assert target.read_text(encoding="utf-8") == original
 
-    result = service.prepare_modification(
-        repository_path=str(repository),
-        file_path="app.py",
-        proposed_content=original_content,
-    )
-
-    assert result.diff == ""
-
-    actual_content = (
-        repository / "app.py"
-    ).read_text(encoding="utf-8")
-
-    assert actual_content == original_content
 
 
 def test_rejects_absolute_file_path(
@@ -439,27 +426,256 @@ def test_rollback_detects_newer_change(
     assert "newer change" in actual_content
 
 
-def test_apply_identical_content_does_not_change_file(
+def test_apply_identical_content_is_rejected(service, repository):
+    from app.services.tools.code_modification_service import ProposedModification
+
+    target = repository / "app.py"
+    original = target.read_text(encoding="utf-8")
+    proposal = ProposedModification(
+        repository_path=str(repository), file_path="app.py",
+        original_content=original, proposed_content=original, diff="",
+    )
+    with pytest.raises(CodeModificationValidationError, match="no changes"):
+        service.apply_modification(proposal)
+    assert target.read_text(encoding="utf-8") == original
+
+
+# ---------------------------------------------------------
+# New-file modification tests
+# ---------------------------------------------------------
+
+
+def test_prepare_new_file_does_not_create_file(
     service,
     repository,
 ):
-    original_content = (
-        repository / "app.py"
-    ).read_text(encoding="utf-8")
+    proposed_content = (
+        "def test_hello():\n"
+        "    assert True\n"
+    )
+
+    result = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="tests/test_app.py",
+        proposed_content=proposed_content,
+    )
+
+    assert result.is_new_file is True
+    assert result.original_content == ""
+    assert result.proposed_content == proposed_content
+    assert result.diff != ""
+    assert "+def test_hello():" in result.diff
+
+    assert not (
+        repository / "tests" / "test_app.py"
+    ).exists()
+
+
+def test_apply_new_file_creates_file(
+    service,
+    repository,
+):
+    tests_directory = repository / "tests"
+    tests_directory.mkdir()
+
+    proposed_content = (
+        "def test_hello():\n"
+        "    assert True\n"
+    )
 
     proposal = service.prepare_modification(
         repository_path=str(repository),
-        file_path="app.py",
-        proposed_content=original_content,
+        file_path="tests/test_app.py",
+        proposed_content=proposed_content,
     )
 
     result = service.apply_modification(proposal)
 
-    assert result.diff == ""
-    assert result.applied_content == original_content
+    created_file = tests_directory / "test_app.py"
 
-    actual_content = (
-        repository / "app.py"
-    ).read_text(encoding="utf-8")
+    assert result.is_new_file is True
+    assert result.original_content == ""
+    assert result.applied_content == proposed_content
+    assert created_file.exists()
+    assert created_file.read_text(encoding="utf-8") == proposed_content
 
-    assert actual_content == original_content
+
+def test_apply_new_file_detects_existing_file(
+    service,
+    repository,
+):
+    tests_directory = repository / "tests"
+    tests_directory.mkdir()
+
+    proposal = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="tests/test_app.py",
+        proposed_content="def test_generated():\n    assert True\n",
+    )
+
+    target_file = tests_directory / "test_app.py"
+
+    target_file.write_text(
+        "existing content\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        CodeModificationConflictError,
+        match="file already exists",
+    ):
+        service.apply_modification(proposal)
+
+    assert target_file.read_text(encoding="utf-8") == "existing content\n"
+
+
+def test_apply_new_file_requires_existing_parent_directory(
+    service,
+    repository,
+):
+    proposal = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="missing/test_app.py",
+        proposed_content="def test_generated():\n    assert True\n",
+    )
+
+    with pytest.raises(
+        CodeModificationFileError,
+        match="parent directory does not exist",
+    ):
+        service.apply_modification(proposal)
+
+    assert not (
+        repository / "missing"
+    ).exists()
+
+
+def test_rollback_deletes_unchanged_new_file(
+    service,
+    repository,
+):
+    tests_directory = repository / "tests"
+    tests_directory.mkdir()
+
+    proposed_content = (
+        "def test_generated():\n"
+        "    assert True\n"
+    )
+
+    proposal = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="tests/test_app.py",
+        proposed_content=proposed_content,
+    )
+
+    applied = service.apply_modification(proposal)
+
+    target_file = tests_directory / "test_app.py"
+
+    assert target_file.exists()
+
+    service.rollback_modification(applied)
+
+    assert not target_file.exists()
+
+
+def test_rollback_new_file_detects_newer_change(
+    service,
+    repository,
+):
+    tests_directory = repository / "tests"
+    tests_directory.mkdir()
+
+    proposal = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="tests/test_app.py",
+        proposed_content=(
+            "def test_generated():\n"
+            "    assert True\n"
+        ),
+    )
+
+    applied = service.apply_modification(proposal)
+
+    target_file = tests_directory / "test_app.py"
+
+    target_file.write_text(
+        "changed by another developer\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        CodeModificationConflictError,
+        match="Rollback was not performed",
+    ):
+        service.rollback_modification(applied)
+
+    assert target_file.exists()
+    assert target_file.read_text(encoding="utf-8") == (
+        "changed by another developer\n"
+    )
+
+
+def test_existing_empty_file_is_not_treated_as_new_file(
+    service,
+    repository,
+):
+    target_file = repository / "empty.py"
+    target_file.write_text("", encoding="utf-8")
+
+    proposal = service.prepare_modification(
+        repository_path=str(repository),
+        file_path="empty.py",
+        proposed_content="value = 10\n",
+    )
+
+    assert proposal.original_content == ""
+    assert proposal.is_new_file is False
+
+    applied = service.apply_modification(proposal)
+
+    assert applied.is_new_file is False
+    assert target_file.read_text(encoding="utf-8") == "value = 10\n"
+
+
+
+
+
+def test_diff_without_final_newline():
+    service = CodeModificationService()
+
+    diff = service.generate_diff(
+        "calculator.py",
+        "return a % b",
+        "return a % b\n\ndef square(n):\n    return n * n",
+    )
+
+    assert "-return a % b\n" in diff
+    assert "+return a % b\n" in diff
+    assert "+def square(n):\n" in diff
+    assert "+    return n * n\n" in diff
+    assert diff.count("\\ No newline at end of file\n") == 2
+
+
+def test_diff_only_final_newline_changed():
+    service = CodeModificationService()
+
+    diff = service.generate_diff(
+        "example.py",
+        "value = 1",
+        "value = 1\n",
+    )
+
+    assert "-value = 1\n" in diff
+    assert "+value = 1\n" in diff
+    assert diff.count("\\ No newline at end of file\n") == 1
+
+
+def test_diff_identical_content_without_newline():
+    service = CodeModificationService()
+
+    assert service.generate_diff(
+        "example.py",
+        "value = 1",
+        "value = 1",
+    ) == ""

@@ -1,10 +1,10 @@
-import json
 
 from app.schemas.agent_intent import (
     AgentIntent,
     IntentClassification,
 )
 from app.services.llm.gemini_provider import GeminiProvider
+from app.services.llm.json_response import parse_json_object
 
 
 INTENT_SYSTEM_PROMPT = """
@@ -56,8 +56,8 @@ def classify_intent(
     )
 
     try:
-        data = json.loads(response)
-    except json.JSONDecodeError as exc:
+        data = parse_json_object(response)
+    except ValueError as exc:
         raise RuntimeError(
             "Gemini returned invalid intent JSON."
         ) from exc

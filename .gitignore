@@ -55,3 +55,49 @@ backend/workspace/
 /backend/type
 
 README.backup.md
+
+
+# Development backups and temporary patches
+*.pre_*
+*.bak
+**/batch*_backup_*/
+**/apply_batch*.py
+**/fix_batch*.py
+
+/backend/fix_*.py
+/backend/update_*.py
+/backend/add_*.py
+/backend/recover_repository_*.py
+/backend/guard_corrective_generation.py
+/backend/integrate_corrective_proposals.py
+/backend/secure_conversation_creation.py
+/backend/api_contract.json
+
+/frontend/fix_react_effects.py
+/frontend/upgrade_workspace.py
+
+# Accidental command artifacts
+/backend/powershell
+/frontend/node
+/frontend/npm
+
+# Local credentials and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local database and runtime files
+*.sqlite
+*.sqlite3
+*.db
+
+
+
+# Local recovery and verification utilities
+/backend/recover_batch*.py
+/backend/verify_agent_pipeline.py
+/backend/verify_gemini_fallbacks.py
+/backend/verify_gemini_models.py
+/backend/verify_live_rate_limit.py
+/backend/verify_release_secrets.py

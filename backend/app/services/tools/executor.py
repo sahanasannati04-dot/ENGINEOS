@@ -1,26 +1,23 @@
+
+import inspect
 from typing import Any
 
 from app.services.tools.registry import get_tool
-
 
 class ToolExecutionError(Exception):
     """
     Raised when a registered tool cannot be executed.
     """
 
-
 def execute_tool(
     tool_name: str,
     arguments: dict[str, Any],
 ) -> Any:
     """
-    Execute a registered engineering tool.
-
-    The executor provides a single controlled entry point
-    for the AI agent to invoke repository engineering tools.
+    Validate and execute a registered engineering tool.
     """
 
-    if not tool_name.strip():
+    if not isinstance(tool_name, str) or not tool_name.strip():
         raise ToolExecutionError(
             "Tool name cannot be empty."
         )
@@ -41,6 +38,14 @@ def execute_tool(
         )
 
     try:
+        inspect.signature(tool).bind(**arguments)
+
+    except (TypeError, ValueError) as exc:
+        raise ToolExecutionError(
+            f"Invalid arguments for tool '{tool_name}'."
+        ) from exc
+
+    try:
         return tool(**arguments)
 
     except ToolExecutionError:
@@ -48,5 +53,5 @@ def execute_tool(
 
     except Exception as exc:
         raise ToolExecutionError(
-            f"Tool '{tool_name}' execution failed: {exc}"
+            f"Tool '{tool_name}' execution failed."
         ) from exc

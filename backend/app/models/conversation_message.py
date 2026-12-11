@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Text
+from sqlalchemy import DateTime, ForeignKey, Text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -36,6 +36,16 @@ class ConversationMessage(Base):
     content: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+    )
+
+    tool_steps: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
+    sources: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(

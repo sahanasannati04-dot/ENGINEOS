@@ -1,701 +1,236 @@
-# 🚀 AI Software Engineering Agent Platform
 
+# ENGINEOS — AI Software Engineering Agent Platform
 
+An AI-powered full-stack engineering platform for repository intelligence, intelligent code analysis, controlled code modification, automated validation, and engineering workflow automation.
 
-**An AI-powered engineering workspace for understanding repositories, investigating bugs, and assisting with code changes.**
-
-
-
-<p align="center">
-
-  <strong>Repository Intelligence · AI-Assisted Development · Code Analysis · Validation</strong>
-
-</p>
-
-
-
-<p align="center">
-
-  <img src="https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.13" />
-
-  <img src="https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
-
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-
-  <img src="https://img.shields.io/badge/Google_Gemini-AI-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" alt="Google Gemini" />
-
-  <img src="https://img.shields.io/badge/Tests-192_Passing-success?style=flat-square" alt="192 passing tests" />
-
-  <img src="https://img.shields.io/badge/Status-Active_Development-orange?style=flat-square" alt="Active development" />
-
-</p>
-
-
-
----
-
-
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi)
+![Next.js](https://img.shields.io/badge/Next.js-Frontend-black?style=flat-square&logo=nextdotjs)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=flat-square&logo=postgresql)
+![Gemini](https://img.shields.io/badge/Google-Gemini-8E75B2?style=flat-square)
+![Docker](https://img.shields.io/badge/Docker-Sandbox-2496ED?style=flat-square&logo=docker)
+![Tests](https://img.shields.io/badge/Tests-794_Passed-success?style=flat-square)
 
 ## Overview
 
-
-
-Modern software engineering involves more than writing code. Developers must understand unfamiliar repositories, trace failures across modules, investigate dependencies, evaluate potential fixes, and validate changes before they reach production.
-
-
-
-The **AI Software Engineering Agent Platform** is a backend-focused project exploring how AI can support these engineering workflows through repository intelligence, contextual AI assistance, specialized tools, persistence, validation, and sandbox-oriented execution.
-
-
-
-Rather than treating development as a simple question-and-answer interaction, the platform is designed around a structured workflow:
-
-
-
-**Understand → Analyze → Retrieve Context → Investigate → Propose Changes → Validate → Report**
-
-
-
-The objective is to build a foundation for an extensible AI engineering assistant that can work with real codebases and make software modification workflows easier to inspect and verify.
-
-
-
-## Engineering Workflow
-
-
-
-```mermaid
-
-flowchart TD
-
-    A["Developer Request"] --> B["Request Understanding"]
-
-    B --> C["Repository Analysis"]
-
-    C --> D["Context Retrieval"]
-
-    D --> E["AI Reasoning and Tool Selection"]
-
-    E --> F{"Required Action"}
-
-    F -->|Investigate| G["Code Search and Bug Analysis"]
-
-    F -->|Explain| H["Code Explanation"]
-
-    F -->|Modify| I["Proposed Code Changes"]
-
-    G --> J["Validation and Reporting"]
-
-    H --> J
-
-    I --> K["Change Validation"]
-
-    K --> L["Testing and Execution"]
-
-    L --> J
-
-    J --> M["Engineering Response"]
-
-```
-
-
-
-*Conceptual workflow. The availability of each execution path depends on the current implementation and configuration.*
-
-
-
-## Core Capabilities
-
-
-
-### 🔍 Repository Intelligence
-
-
-
-Repository analysis components are intended to help the platform understand codebases before assisting with engineering tasks.
-
-
-
-- Repository structure analysis
-
-- Source-file scanning and classification
-
-- Programming-language detection
-
-- Code parsing and chunking
-
-- Symbol and dependency inspection
-
-- Code-focused context retrieval
-
-- Repository metadata and search capabilities
-
-
-
-### 🧠 AI-Assisted Engineering
-
-
-
-Google Gemini is integrated as an AI provider for AI-assisted engineering workflows.
-
-
-
-- Context-aware developer assistance
-
-- Code explanation and comprehension
-
-- Bug investigation support
-
-- Repository-related questions
-
-- Engineering tool services
-
-- Conversation and message persistence
-
-
-
-### 🛠️ Code Change Workflows
-
-
-
-The project includes services intended to support structured code modification.
-
-
-
-- Code modification requests
-
-- Proposed change handling
-
-- Modification validation
-
-- Post-modification processing
-
-- Failure-handling workflows
-
-- Test-execution tooling
-
-
-
-Actual approval, execution, rollback, and recovery behavior must be verified against the relevant implementations before being treated as production-ready features.
-
-
-
-### 🧪 Validation and Execution
-
-
-
-The platform includes validation and test-execution components, along with Docker-based sandbox components intended to support isolated code evaluation.
-
-
-
-Sandbox security, resource restrictions, and isolation guarantees require dedicated testing.
-
-
-
-### 🗄️ Backend and Data Infrastructure
-
-
-
-- FastAPI REST API
-
-- PostgreSQL persistence
-
-- SQLAlchemy data models
-
-- Alembic migration structure
-
-- pgvector storage support
-
-- Redis and ARQ background-job infrastructure
-
-- Environment-based application configuration
-
-
+ENGINEOS integrates retrieval-augmented generation (RAG), semantic code search, AI agent orchestration, human-approved code modifications, and isolated test execution within a unified developer workspace.
+
+The platform supports the software engineering lifecycle, from repository understanding and bug investigation to implementation, validation, corrective recovery, and engineering reporting.
+
+## Key Features
+
+- **Repository Intelligence:** Git ingestion, AST-based code analysis, semantic embeddings, hybrid retrieval, and persistent indexing recovery.
+- **AI Engineering Agent:** Context-aware code explanations, bug analysis, symbol inspection, intelligent tool orchestration, and conversation history.
+- **Controlled Code Modification:** Code generation, unified diff previews, explicit human approval, modification history, and rollback.
+- **Automated Validation:** Docker-based test execution, resource restrictions, execution timeouts, and corrective recovery proposals.
+- **Intelligent Workflows:** AI-generated engineering plans, task execution, approval management, security scanning, and structured reporting.
+- **Index Synchronization:** Automatic repository reindexing after approved modifications and rollbacks.
+- **Developer Workspace:** Authentication, project management, repository management, and dedicated engineering interfaces.
+- **AI Reliability:** Model fallback, bounded retries, and persistent embedding checkpoints.
 
 ## System Architecture
 
-
-
 ```mermaid
-
-flowchart TB
-
-    DEV["Developer / API Client"]
-
-    API["FastAPI API Layer"]
-
-    CORE["Application Core and Security"]
-
-    AGENT["AI Services and Engineering Workflows"]
-
-    REPO["Repository Intelligence"]
-
-    TOOLS["Engineering Tools"]
-
-    CHANGE["Modification and Validation"]
-
-    DB[("PostgreSQL + pgvector")]
-
-    QUEUE["Redis / ARQ"]
-
-    SANDBOX["Docker Sandbox"]
-
-
-
-    DEV --> API
-
-    API --> CORE
-
-    CORE --> AGENT
-
-    AGENT --> REPO
-
-    AGENT --> TOOLS
-
-    TOOLS --> CHANGE
-
-    REPO --> DB
-
-    CHANGE --> DB
-
-    AGENT --> QUEUE
-
-    TOOLS --> SANDBOX
-
+flowchart TD
+    A[Developer] --> B[Next.js Frontend]
+    B --> C[FastAPI Backend]
+    C --> D[AI Engineering Agent]
+    C --> E[Repository Intelligence]
+    C --> F[Engineering Workflows]
+    E --> G[Redis and ARQ]
+    E --> H[(PostgreSQL and pgvector)]
+    D --> I[Google Gemini]
+    D --> J[Engineering Tools]
+    F --> J
+    J --> K[Code Modification]
+    K --> L[Human Approval]
+    L --> M[Apply and Reindex]
+    M --> N[Docker Validation]
+    N --> O{Tests Passed?}
+    O -->|Yes| P[Engineering Report]
+    O -->|No| Q[Corrective Recovery]
+    Q --> L
 ```
-
-
-
-*Logical architecture overview; not every component necessarily participates in every request.*
-
-
-
-### Architectural Principles
-
-
-
-- **Separation of concerns:** API handlers, data models, and services have distinct responsibilities.
-
-- **Context before generation:** Repository analysis helps supply relevant context to AI workflows.
-
-- **Tool-oriented execution:** Engineering capabilities are organized around dedicated services and tools.
-
-- **Validation-oriented changes:** Code changes should be inspected and tested before acceptance.
-
-- **Extensibility:** Additional tools, retrieval strategies, and execution backends can be introduced over time.
-
-- **Security-aware design:** Authentication, access controls, and execution isolation require continued verification.
-
-
 
 ## Technology Stack
 
-
-
-| Layer | Technologies | Purpose |
-
-|---|---|---|
-
-| Backend API | Python, FastAPI | API endpoints and application services |
-
-| AI integration | Google Gemini, `google-genai` | AI-assisted engineering |
-
-| Relational database | PostgreSQL, SQLAlchemy | Persistent application data |
-
-| Vector infrastructure | pgvector | Vector storage support |
-
-| Database migrations | Alembic | Versioned schema management |
-
-| Background processing | Redis, ARQ | Queue and worker infrastructure |
-
-| Execution isolation | Docker | Sandbox-oriented execution |
-
-| Testing | pytest | Automated testing |
-
-| Configuration | Pydantic Settings, environment variables | Application configuration |
-
-
-
-The current repository is backend-focused. A polished frontend, advanced multi-agent coordination, and additional integrations remain future development areas unless explicitly implemented and verified.
-
-
+| Layer | Technologies |
+|---|---|
+| Frontend | Next.js, React, TypeScript, Tailwind CSS |
+| Backend | Python, FastAPI |
+| Artificial Intelligence | Google Gemini, RAG, AI Tool Orchestration |
+| Code Intelligence | Python AST, Semantic Embeddings |
+| Database | PostgreSQL, pgvector, SQLAlchemy |
+| Background Processing | Redis, ARQ |
+| Authentication | JWT, Argon2 |
+| Database Migrations | Alembic |
+| Testing | pytest |
+| Infrastructure & CI | Docker, Docker Compose, GitHub Actions |
 
 ## Repository Structure
 
-
-
 ```text
-
-AI Software Engineering Agent Platform/
-
+ENGINEOS/
 ├── backend/
-
 │   ├── app/
-
 │   │   ├── api/
-
-│   │   │   └── v1/
-
 │   │   ├── core/
-
 │   │   ├── db/
-
 │   │   ├── models/
-
 │   │   ├── schemas/
-
 │   │   └── services/
-
 │   ├── alembic/
-
-│   │   └── versions/
-
-│   └── tests/
-
+│   ├── tests/
+│   └── Dockerfile.sandbox
+├── frontend/
+│   └── src/
+├── infrastructure/
+├── .github/workflows/
 ├── .env.example
-
-├── .gitignore
-
-├── alembic.ini
-
+├── compose.yaml
 ├── requirements.txt
-
 └── README.md
-
 ```
-
-
-
-*Simplified overview; individual files and directories may evolve during development.*
-
-
 
 ## Getting Started
 
-
-
 ### Prerequisites
 
+Python 3.13, Node.js 24, Git, PostgreSQL with pgvector, Redis, Docker, and a Google Gemini API key.
 
-
-Install and configure the services required for the workflows you intend to run:
-
-
-
-- Python 3.13
-
-- PostgreSQL 17 with pgvector
-
-- Git
-
-- Docker Desktop for sandbox functionality
-
-- Redis for background-job functionality
-
-- A Google Gemini API key for AI-powered features
-
-
-
-### 1. Clone the repository
-
-
-
-Replace the placeholder with your actual repository URL.
-
-
+### 1. Clone the Repository
 
 ```bash
-
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-
-cd "AI Software Engineering Agent Platform"
-
+git clone https://github.com/sahanasannati04-dot/AI-Software-Engineering-Agent-Platform.git
+cd AI-Software-Engineering-Agent-Platform
 ```
 
+### 2. Configure the Backend
 
-
-### 2. Create a virtual environment
-
-
-
-Run these commands from the project root in Windows Command Prompt:
-
-
+Using Windows Command Prompt:
 
 ```cmd
-
-python -m venv backend\\.venv
-
-backend\\.venv\\Scripts\\activate
-
-```
-
-
-
-### 3. Install dependencies
-
-
-
-```cmd
-
+python -m venv backend\.venv
+call backend\.venv\Scripts\activate.bat
 python -m pip install -r requirements.txt
-
+copy .env.example backend\.env
 ```
 
+Configure the database credentials, JWT secret, Gemini API key, Redis settings, and CORS origins in `backend/.env`.
 
+Start PostgreSQL and Redis using local installations or the provided Docker Compose infrastructure. Ensure pgvector is enabled.
 
-### 4. Configure environment variables
-
-
-
-Create a local environment file from the example:
-
-
+For Docker Compose, configure `.env.infrastructure` with PostgreSQL and Redis passwords, then run:
 
 ```cmd
-
-copy .env.example .env
-
+docker compose --env-file .env.infrastructure up -d
 ```
 
+The default Compose host ports are PostgreSQL `55432` and Redis `56379`. Update the backend configuration accordingly.
 
-
-Update the configuration with the database connection details and credentials required by your environment.
-
-
-
-**Never commit real API keys, database passwords, or production secrets.**
-
-
-
-### 5. Configure supporting services
-
-
-
-Ensure PostgreSQL and the required extensions are configured. Start Redis and Docker Desktop if the selected workflows require them.
-
-
-
-Review the environment and Alembic configurations before applying database migrations. Confirm that migrations target the intended database.
-
-
-
-### 6. Run database migrations
-
-
-
-Use the Alembic command appropriate for your actual configuration. For example, if the root `alembic.ini` is correctly configured for the backend migration environment:
-
-
-
-```cmd
-
-backend\\.venv\\Scripts\\python.exe -m alembic -c alembic.ini upgrade head
-
-```
-
-
-
-Do not run the migration until you have verified the configuration and database target.
-
-
-
-### 7. Start the API server
-
-
+### 3. Build the Sandbox
 
 From the project root:
 
+```cmd
+docker build -f backend/Dockerfile.sandbox -t engineos-sandbox:1.0 .
+```
 
+### 4. Start the Backend
 
 ```cmd
-
 cd backend
-
-..\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --reload
-
+python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
+### 5. Start the Background Worker
 
-
-The development server should be available at:
-
-
-
-- **API base URL:** http://127.0.0.1:8000
-
-- **Interactive API documentation:** http://127.0.0.1:8000/docs
-
-- **Health endpoint:** http://127.0.0.1:8000/api/v1/health
-
-
-
-A healthy response from the health endpoint does not, by itself, establish that every external service is operational.
-
-
-
-## Testing and Quality
-
-
-
-Run the automated test suite from the project root:
-
-
+In a separate backend terminal:
 
 ```cmd
-
-backend\\.venv\\Scripts\\python.exe -m pytest backend\\tests -q
-
+call .venv\Scripts\activate.bat
+python -m arq app.services.queue.worker.WorkerSettings --verbose
 ```
 
+### 6. Start the Frontend
 
+In a separate terminal from the project root:
 
-### Latest recorded verification snapshot
+```cmd
+cd frontend
+npm ci --ignore-scripts
+npm run dev
+```
 
-
-
-| Check | Last observed result |
-
+| Service | URL |
 |---|---|
+| Developer Workspace | http://localhost:3000 |
+| API Documentation | http://127.0.0.1:8000/docs |
+| Health Endpoint | http://127.0.0.1:8000/api/v1/health |
 
-| Automated tests | 192 passed |
+## Engineering Workflow
 
-| Pytest warnings | 0 |
+**Connect Repository → Index Code → Retrieve Context → Analyze → Propose Changes → Approve → Validate → Recover or Report**
 
-| Package dependency check | No broken requirements found |
+All repository modifications require explicit human approval before execution.
 
+## Testing & Quality Assurance
 
+Latest local verification: December 11, 2026.
 
-These are historical local results from development. Rerun the checks after code changes to confirm the current state. Passing tests do not guarantee production readiness or security.
+| Verification | Result |
+|---|---|
+| Backend Regression Tests | 794 Passed |
+| Frontend ESLint | Passed |
+| TypeScript Verification | Passed |
+| Production Build | Passed |
+| Dependency Integrity | Passed |
+| Dependency Vulnerability Audits | No Known Vulnerabilities Reported |
+| Database Migrations | Verified |
+| Docker Sandbox Execution | Verified |
+| Corrective Recovery | Verified |
+| Automatic Reindexing and Rollback | Verified |
+| Engineering Workflow | 7/7 Tasks Completed |
 
+Run backend tests from the backend directory:
 
+```bash
+python -m pytest tests -q
+```
 
-## Security Considerations
+Database integration tests require a dedicated test database.
 
+GitHub Actions is configured for automated testing, dependency audits, migration checks, and frontend build verification.
 
+## Security
 
-AI-assisted code modification and execution require careful controls.
+- JWT authentication and Argon2 password hashing.
+- Repository ownership validation and login rate limiting.
+- Restricted repository URLs and workspace path validation.
+- Explicit human approval for code modifications.
+- Non-root, network-disabled Docker sandbox execution.
+- Read-only repository mounts and resource limits.
+- Repository security scanning and dependency audits.
 
+Sensitive credentials must remain outside version control.
 
+## Project Status
 
-Important areas for continued implementation and review include:
+Core functionality and end-to-end engineering workflows have been verified locally.
 
+Repository intelligence primarily supports Python source code. AI operations depend on external model availability, and full crash-atomic recovery, hosted CI verification, and independent production security assessment remain pending.
 
+## Developer
 
-- **Secrets management:** Keep credentials outside version control.
-
-- **Authentication and authorization:** Verify user identity and access boundaries.
-
-- **Repository isolation:** Restrict workspace access and validate file paths.
-
-- **Execution isolation:** Run untrusted code in appropriately restricted environments.
-
-- **Resource limits:** Apply CPU, memory, time, process, and filesystem restrictions.
-
-- **Input validation:** Validate API requests, repository inputs, and modification requests.
-
-- **AI output validation:** Treat generated code and model-produced tool arguments as untrusted.
-
-- **Auditability:** Record useful change and execution outcomes without exposing secrets.
-
-
-
-A Docker container alone is not a complete security boundary. Public deployment requires review of container privileges, networking, mounted filesystems, credentials, and host isolation.
-
-
-
-## Engineering Roadmap
-
-
-
-The roadmap tracks remaining development rather than implying every item is complete.
-
-
-
-- [x] FastAPI application foundation and health endpoint
-
-- [x] PostgreSQL persistence and Alembic migration structure
-
-- [x] Repository analysis and code intelligence components
-
-- [x] AI provider integration and engineering tool services
-
-- [x] Code modification and validation service foundations
-
-- [x] Automated test suite — 192 tests passed in the last recorded run
-
-- [ ] Verify end-to-end repository-to-change workflows
-
-- [ ] Strengthen sandbox isolation and security testing
-
-- [ ] Add reproducible integration tests with PostgreSQL, Redis, and Docker
-
-- [ ] Add structured execution traces and workflow observability
-
-- [ ] Expand retrieval evaluation and code-change quality checks
-
-- [ ] Develop a polished developer-facing interface
-
-- [ ] Establish CI pipelines and automated security checks
-
-- [ ] Prepare deployment documentation and operational monitoring
-
-
-
-## Design Philosophy
-
-
-
-This project explores the engineering systems needed to move beyond isolated AI code suggestions toward **context-aware, tool-driven, and validation-oriented software development**.
-
-
-
-The focus is on the infrastructure around AI-assisted development: repository understanding, context retrieval, specialized tools, persistence, execution boundaries, validation, and clear feedback.
-
-
-
-The long-term goal is an extensible platform that helps developers navigate unfamiliar codebases, investigate defects, and work through code changes with greater visibility and control.
-
-
-
-## Contributing
-
-
-
-Engineering feedback and contributions are welcome as the project develops.
-
-
-
-1. Open an issue describing the problem or proposed improvement.
-
-2. Keep changes focused and explain the reasoning behind them.
-
-3. Add or update tests when behavior changes.
-
-4. Run the test suite before submitting a pull request.
-
-5. Document new configuration settings and security implications.
-
-
+**Sahana Sannati**
+B.Tech — Computer Science and Design
+[GitHub Profile](https://github.com/sahanasannati04-dot)
 
 ## License
 
-
-
-No license has been specified yet. Usage and redistribution rights will depend on the license added to the repository.
-
-
+No open-source license has been specified.
 
 ---
 
-
-
-<p align="center">
-
-  <strong>Built to explore the engineering systems behind AI-assisted software development.</strong>
-
-  <br />
-
-  <sub>AI Software Engineering Agent Platform · Active Development</sub>
-
-</p>
+**ENGINEOS — Repository Intelligence. AI Engineering. Controlled Execution.**

@@ -3,6 +3,11 @@ from sqlalchemy.orm import Session
 from app.services.conversation_service import get_conversation_messages
 
 
+MAX_CONTEXT_CHARS = 16000
+MAX_MESSAGE_CHARS = 4000
+MAX_HISTORY_MESSAGES = 30
+
+
 def build_conversation_context(
     db: Session,
     conversation_id: int,
@@ -22,19 +27,38 @@ def build_conversation_context(
     if not messages:
         return ""
 
-    recent_messages = messages[-max_messages:]
+    if type(max_messages) is not int or max_messages <= 0:
+        return ""
+
+    limit = min(max_messages, MAX_HISTORY_MESSAGES)
+    recent_messages = messages[-limit:]
 
     sections = []
+    remaining = MAX_CONTEXT_CHARS
 
-    for message in recent_messages:
+    for message in reversed(recent_messages):
         role = message.role.strip().lower()
         content = message.content.strip()
+
+        if role not in {"user", "assistant"}:
+            continue
 
         if not content:
             continue
 
-        sections.append(
-            f"{role.upper()}: {content}"
-        )
+        if len(content) > MAX_MESSAGE_CHARS:
+            marker = "\\n[Earlier content truncated]\\n"
+            available = MAX_MESSAGE_CHARS - len(marker)
+            head = available // 2
+            tail = available - head
+            content = content[:head] + marker + content[-tail:]
 
-    return "\n".join(sections)
+        section = f"{role.upper()}: {content}"
+
+        if len(section) + 1 > remaining:
+            break
+
+        sections.append(section)
+        remaining -= len(section) + 1
+
+    return "\n".join(reversed(sections))

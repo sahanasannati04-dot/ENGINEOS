@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import re
+import math
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -65,76 +66,46 @@ def _calculate_code_relevance_score(
     chunk: CodeChunk,
 ) -> float:
     """
-    Calculate code-aware relevance signals.
-
-    These signals are intentionally supplemental. They should improve
-    ranking for engineering-specific queries without overpowering
-    semantic similarity for general repository questions.
+    Rank repository evidence using query-dependent,
+    language-independent relevance signals.
     """
-    query_lower = query.lower()
-    symbol = chunk.symbol_name.lower() if chunk.symbol_name else ""
+    query_tokens = _tokenize(query)
+
+    if not query_tokens:
+        return 0.0
+
+    symbol = (chunk.symbol_name or "").lower()
     path = chunk.path.lower()
-    content = chunk.content.lower()
+
+    symbol_tokens = _tokenize(
+        symbol.replace("_", " ")
+    )
+
+    path_tokens = _tokenize(
+        path.replace("_", " ")
+    )
+
+    content_tokens = _tokenize(chunk.content)
 
     score = 0.0
 
-    symbol_keywords = {
-        "conflict": ["conflict", "overlap", "booking"],
-        "availability": ["available", "availability", "booking", "room"],
-        "booking": ["booking", "book", "reservation"],
-        "prevent": ["conflict", "lock", "validate", "check", "prevent"],
-    }
+    if symbol and symbol in query_tokens:
+        score += 0.40
 
-    matched_symbol_keywords = 0
-
-    for query_keyword, related_symbols in symbol_keywords.items():
-        if query_keyword in query_lower:
-            if any(keyword in symbol for keyword in related_symbols):
-                matched_symbol_keywords += 1
-
-    if matched_symbol_keywords:
-        score += min(matched_symbol_keywords * 0.10, 0.30)
-
-    important_symbols = {
-        "room_has_booking_conflict": 0.30,
-        "is_room_available": 0.25,
-        "book_room": 0.25,
-    }
-
-    if symbol in important_symbols:
-        score += important_symbols[symbol]
-
-    implementation_keywords = [
-        "booking",
-        "overlap",
-        "conflict",
-        "available",
-        "select_for_update",
-        "status__in",
-        "check_in__lt",
-        "check_out__gt",
-    ]
-
-    keyword_matches = sum(
-        1
-        for keyword in implementation_keywords
-        if keyword in content
+    score += 0.25 * (
+        len(query_tokens & symbol_tokens)
+        / len(query_tokens)
     )
 
-    if keyword_matches:
-        score += min(keyword_matches * 0.03, 0.20)
+    score += 0.15 * (
+        len(query_tokens & path_tokens)
+        / len(query_tokens)
+    )
 
-    if path.endswith("views.py") or path.endswith("services.py"):
-        score += 0.05
-
-    if "select_for_update" in content:
-        score += 0.15
-
-    if (
-        "check_in__lt=check_out" in content
-        and "check_out__gt=check_in" in content
-    ):
-        score += 0.15
+    score += 0.20 * (
+        len(query_tokens & content_tokens)
+        / len(query_tokens)
+    )
 
     return min(score, 1.0)
 
@@ -214,7 +185,13 @@ def retrieve_similar_chunks(
     candidates = []
 
     for chunk, distance in rows:
+        if distance is None:
+            continue
+
         distance_value = float(distance)
+
+        if not math.isfinite(distance_value):
+            continue
 
         if distance_value > max_distance:
             continue

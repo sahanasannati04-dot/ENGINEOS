@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
@@ -10,6 +11,9 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_db
+from app.services.security.login_rate_limiter import (
+    enforce_login_rate_limit,
+)
 from app.models.user import User
 from app.schemas.auth import (
     TokenResponse,
@@ -49,7 +53,26 @@ def register_user(
     )
 
     db.add(user)
-    db.commit()
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+
+        existing_user = db.scalar(
+            select(User).where(
+                User.email == user_data.email
+            )
+        )
+
+        if existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this email already exists.",
+            ) from exc
+
+        raise
+
     db.refresh(user)
 
     return {
@@ -65,9 +88,24 @@ def register_user(
     response_model=TokenResponse,
 )
 def login_user(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
+    if (
+        len(form_data.username) > 255
+        or len(form_data.password) > 128
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+
+    enforce_login_rate_limit(
+        request,
+        form_data.username,
+    )
+
     user = db.scalar(
         select(User).where(User.email == form_data.username)
     )

@@ -26,6 +26,8 @@ class ConversationMessageResponse(BaseModel):
     conversation_id: int
     role: str
     content: str
+    tool_steps: list[dict] | None = None
+    sources: list[dict] | None = None
     created_at: datetime
 
 

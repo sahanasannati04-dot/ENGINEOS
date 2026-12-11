@@ -1,5 +1,9 @@
 
 import math
+
+from app.services.repository_intelligence.embedding_checkpoint import (
+    generate_checkpointed_embeddings,
+)
 from numbers import Real
 
 from sqlalchemy import delete
@@ -57,10 +61,22 @@ def ingest_repository_chunks(
 
     chunks = chunk_repository(repository_path)
 
+    if not chunks:
+        raise ValueError(
+            "Repository contains no indexable code chunks."
+        )
+
     # Generate and validate all embeddings before modifying existing data.
-    embeddings = provider.embed_texts(
-        [chunk.content for chunk in chunks]
-    )
+    if embedding_provider is None:
+        embeddings = generate_checkpointed_embeddings(
+            repository_id=repository_id,
+            provider=provider,
+            texts=[chunk.content for chunk in chunks],
+        )
+    else:
+        embeddings = provider.embed_texts(
+            [chunk.content for chunk in chunks]
+        )
 
     _validate_embeddings(chunks, embeddings)
 

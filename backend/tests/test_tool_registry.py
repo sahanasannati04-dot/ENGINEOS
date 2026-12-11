@@ -15,7 +15,6 @@ EXPECTED_TOOLS = {
     "prepare_code_explanation",
     "prepare_code_modification",
     "prepare_test_execution",
-    "validate_code_modification",
 }
 
 
@@ -37,3 +36,7 @@ def test_get_tool_returns_registered_tool():
 
 def test_get_tool_returns_none_for_unknown_tool():
     assert get_tool("unknown_tool") is None
+
+
+def test_removed_validation_tool_is_not_registered():
+    assert get_tool("validate_code_modification") is None

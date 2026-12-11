@@ -2001,3 +2001,934 @@ button:disabled {
     width: 100%;
   }
 }
+
+
+
+/* Live repository management */
+
+.repository-workspace {
+  margin-top: 24px;
+  padding: 24px;
+  min-width: 0;
+}
+
+.repository-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.repository-summary strong {
+  display: block;
+  font-size: 28px;
+  color: var(--purple);
+  margin-top: 8px;
+}
+
+.repository-card {
+  padding: 20px;
+  margin-top: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.repository-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.repository-card-header strong {
+  font-size: 16px;
+}
+
+.repository-card-header p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.repository-status {
+  display: inline-flex;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #28243e;
+  color: #c5b6ff;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.repository-status.status-ready {
+  background: #16372b;
+  color: #68d8a0;
+}
+
+.repository-status.status-failed {
+  background: #3d202a;
+  color: #ff9cae;
+}
+
+.repository-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.repository-processing {
+  color: var(--cyan);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.repository-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.danger-button {
+  color: #ff9cae;
+}
+
+.repository-verification {
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.repository-verification pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+  color: var(--cyan);
+  line-height: 1.7;
+  margin-top: 12px;
+}
+
+#overview,
+#projects {
+  scroll-margin-top: 90px;
+}
+
+@media (max-width: 640px) {
+  .repository-workspace {
+    padding: 14px;
+  }
+
+  .repository-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .repository-card-header {
+    flex-direction: column;
+  }
+
+  .repository-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+
+
+/* AI engineering workspace */
+
+.live-workspace {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+.agent-workspace {
+  padding: 24px;
+  min-width: 0;
+  scroll-margin-top: 90px;
+}
+
+.agent-toolbar,
+.agent-history {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.agent-history p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-history input,
+.agent-input-form textarea {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.agent-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  min-height: 300px;
+  max-height: 700px;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.agent-empty {
+  text-align: center;
+  padding: 30px 12px;
+}
+
+.agent-empty h3 {
+  font-size: 22px;
+  margin-bottom: 12px;
+}
+
+.agent-empty p {
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.agent-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.agent-message {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  background: var(--panel);
+}
+
+.agent-message.user {
+  background: #201c35;
+  border-color: #42365e;
+}
+
+.agent-message strong {
+  color: var(--purple);
+}
+
+.agent-message-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.agent-tool-results,
+.agent-sources {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.agent-tool-results summary {
+  cursor: pointer;
+  color: var(--cyan);
+  font-size: 13px;
+}
+
+.agent-tool-step,
+.agent-source {
+  padding: 12px;
+  margin-top: 12px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.agent-tool-step pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+  max-height: 350px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.agent-source p,
+.agent-source small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.agent-input-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.agent-input-form textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 100px;
+  line-height: 1.7;
+}
+
+.agent-input-form button {
+  align-self: flex-end;
+}
+
+.agent-processing {
+  color: var(--cyan);
+  padding: 12px;
+}
+
+.agent-safety-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  margin-top: 14px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  .agent-workspace {
+    padding: 14px;
+  }
+
+  .agent-suggestions {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-messages {
+    padding: 10px;
+  }
+
+  .agent-history input {
+    width: 100%;
+  }
+
+  .agent-input-form button {
+    width: 100%;
+  }
+}
+
+
+
+/* ENGINEOS Modification Review */
+
+.modification-workspace {
+  margin-top: 28px;
+  padding: 24px;
+  background: var(--panel, #11141e);
+  border: 1px solid var(--line, #252a3a);
+  border-radius: 18px;
+  min-width: 0;
+}
+
+.modification-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.modification-eyebrow {
+  color: #9a83ff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.modification-heading h2,
+.modification-heading h3 {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.modification-heading p {
+  color: #939bb1;
+  font-size: 14px;
+}
+
+.modification-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.modification-metrics > div {
+  padding: 16px;
+  background: #151927;
+  border: 1px solid #252a3a;
+  border-radius: 12px;
+}
+
+.modification-metrics span {
+  display: block;
+  font-size: 12px;
+  color: #939bb1;
+}
+
+.modification-metrics strong {
+  display: block;
+  font-size: 26px;
+  margin-top: 8px;
+  color: #f1f3fb;
+}
+
+.modification-list {
+  display: grid;
+  gap: 10px;
+}
+
+.modification-workspace button {
+  cursor: pointer;
+  border: 1px solid #353b50;
+  border-radius: 9px;
+  padding: 10px 15px;
+  background: #1b2030;
+  color: #f1f3fb;
+  font-size: 13px;
+}
+
+.modification-workspace button:hover:not(:disabled) {
+  border-color: #9a83ff;
+}
+
+.modification-workspace button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.modification-workspace .modification-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 14px;
+  padding: 16px;
+  width: 100%;
+}
+
+.modification-item strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.modification-item small {
+  display: block;
+  color: #939bb1;
+  margin-top: 6px;
+}
+
+.modification-workspace .modification-selected {
+  border-color: #9a83ff;
+  background: #24203a;
+}
+
+.modification-status {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #30364a;
+  color: #d7dbea;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.modification-status.status-prepared {
+  color: #f6cb78;
+  background: #352b1d;
+}
+
+.modification-status.status-validated {
+  color: #68d8a0;
+  background: #19352c;
+}
+
+.modification-status.status-validation_failed {
+  color: #ff929d;
+  background: #3c202b;
+}
+
+.modification-status.status-applied {
+  color: #75dfed;
+  background: #19313d;
+}
+
+.modification-detail {
+  margin-top: 24px;
+  padding: 20px;
+  background: #0c1019;
+  border: 1px solid #252a3a;
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.modification-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: #939bb1;
+  margin-bottom: 20px;
+}
+
+.modification-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.modification-tabs button.active {
+  border-color: #9a83ff;
+  color: #c9baff;
+  background: #29213e;
+}
+
+.modification-code {
+  display: block;
+  padding: 16px;
+  margin: 12px 0;
+  max-height: 480px;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid #252a3a;
+  border-radius: 10px;
+  background: #080b12;
+  color: #d7dbea;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.modification-code .diff-added {
+  color: #7ce3ad;
+  background: #123024;
+}
+
+.modification-code .diff-removed {
+  color: #ff9ca7;
+  background: #351c26;
+}
+
+.modification-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  margin: 18px 0;
+  background: #171d2b;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.modification-confirm input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  accent-color: #9a83ff;
+}
+
+.modification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.modification-workspace .modification-approve {
+  background: #173e30;
+  color: #80e5b1;
+  border-color: #32694f;
+}
+
+.modification-workspace .modification-rollback {
+  background: #40232d;
+  color: #ffadb7;
+  border-color: #78404c;
+}
+
+.modification-error {
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid #78404c;
+  background: #321c27;
+  color: #ffadb7;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+
+.modification-empty {
+  padding: 26px;
+  text-align: center;
+  border: 1px dashed #353b50;
+  border-radius: 12px;
+  color: #939bb1;
+}
+
+.modification-notice {
+  color: #939bb1;
+  font-size: 12px;
+  line-height: 1.7;
+  margin-top: 18px;
+}
+
+.modification-result {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #252a3a;
+}
+
+.modification-result summary {
+  cursor: pointer;
+  margin: 12px 0;
+  color: #b7a7ff;
+}
+
+@media (max-width: 760px) {
+  .modification-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .modification-workspace {
+    padding: 16px;
+  }
+
+  .modification-detail {
+    padding: 12px;
+  }
+
+  .modification-item {
+    flex-wrap: wrap;
+  }
+}
+
+
+
+/* ENGINEOS Engineering Workflows */
+
+.workflow-workspace {
+  margin-top: 28px;
+  min-width: 0;
+}
+
+.agent-history select {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  color: #f1f3fb;
+  background: #151927;
+  border: 1px solid #353b50;
+  border-radius: 9px;
+}
+
+.agent-history label {
+  color: #939bb1;
+  font-size: 13px;
+}
+
+.workflow-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.workflow-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 16px;
+  border: 1px solid #353b50;
+  border-radius: 12px;
+  background: #151927;
+  color: #f1f3fb;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.workflow-list-item span {
+  color: #939bb1;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.workflow-list-item.workflow-selected {
+  border-color: #9a83ff;
+  background: #24203a;
+}
+
+.workflow-detail {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #252a3a;
+  border-radius: 14px;
+  background: #0c1019;
+  min-width: 0;
+}
+
+.workflow-progress {
+  padding: 18px;
+  border: 1px solid #353b50;
+  background: #151927;
+  border-radius: 12px;
+  margin: 18px 0;
+}
+
+.workflow-progress > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.workflow-progress span {
+  color: #939bb1;
+  font-size: 13px;
+}
+
+.workflow-progress progress {
+  display: block;
+  width: 100%;
+  height: 12px;
+  accent-color: #9a83ff;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.workflow-requirement {
+  padding: 16px;
+  margin: 16px 0;
+  border: 1px solid #252a3a;
+  border-radius: 10px;
+  background: #151927;
+}
+
+.workflow-requirement p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #b8bfd2;
+  line-height: 1.7;
+}
+
+.workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.workflow-actions a {
+  text-decoration: none;
+}
+
+.workflow-notice {
+  padding: 14px;
+  margin: 14px 0;
+  background: #1d2032;
+  border: 1px solid #353b50;
+  border-radius: 9px;
+  color: #b8bfd2;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.workflow-tasks {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.workflow-task {
+  padding: 18px;
+  border: 1px solid #252a3a;
+  border-radius: 12px;
+  background: #151927;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-task-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.workflow-task p {
+  color: #b8bfd2;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 12px 0;
+}
+
+.workflow-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #939bb1;
+  font-size: 12px;
+  margin: 14px 0;
+}
+
+.workflow-workspace summary {
+  cursor: pointer;
+  color: #b7a7ff;
+  font-size: 13px;
+  margin: 14px 0;
+}
+
+.workflow-task ul {
+  padding-left: 20px;
+  color: #b8bfd2;
+  font-size: 13px;
+  line-height: 1.8;
+  list-style: disc;
+}
+
+.workflow-task .status-completed {
+  background: #19352c;
+  color: #68d8a0;
+}
+
+.workflow-task .status-failed {
+  background: #3c202b;
+  color: #ff929d;
+}
+
+.workflow-task .status-running {
+  background: #19313d;
+  color: #75dfed;
+}
+
+.workflow-task .status-awaiting_approval {
+  background: #352b1d;
+  color: #f6cb78;
+}
+
+.workflow-report {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid #252a3a;
+}
+
+.workflow-workspace button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  .workflow-detail {
+    padding: 12px;
+  }
+
+  .workflow-task {
+    padding: 14px;
+  }
+
+  .workflow-actions {
+    flex-direction: column;
+  }
+
+  .workflow-actions button,
+  .workflow-actions a {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+/* ENGINEOS safe assistant Markdown */
+
+.safe-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+
+.safe-markdown p {
+  margin: 8px 0;
+}
+
+.safe-markdown h3 {
+  margin: 18px 0 8px;
+  font-size: 16px;
+  color: var(--cyan);
+}
+
+.safe-markdown ul,
+.safe-markdown ol {
+  padding-left: 24px;
+  margin: 10px 0;
+}
+
+.safe-markdown ul {
+  list-style-type: disc;
+}
+
+.safe-markdown ol {
+  list-style-type: decimal;
+}
+
+.safe-markdown li {
+  margin: 5px 0;
+}
+
+.safe-markdown code {
+  font-family: Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--bg);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
+.safe-markdown pre {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-x: auto;
+  max-width: 100%;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.safe-markdown pre code {
+  padding: 0;
+  background: transparent;
+  white-space: pre;
+}

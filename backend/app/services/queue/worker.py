@@ -1,9 +1,12 @@
+import os
 import signal
+import logging
 
 from arq.connections import RedisSettings
 
 from app.services.queue.redis import get_redis_settings
 from app.services.queue.repository_jobs import ingest_repository_job
+from app.services.queue.client import QUEUE_NAME
 
 
 # ARQ expects Unix signals that do not exist on Windows.
@@ -31,8 +34,18 @@ class WorkerSettings:
 
     redis_settings: RedisSettings = get_redis_settings()
 
-    queue_name = "ai-engineering-platform"
+    queue_name = QUEUE_NAME
 
-    max_jobs = 5
+    max_jobs = 1
 
-    job_timeout = 1800
+    job_timeout = int(
+        os.environ.get("ENGINEOS_INDEXING_TIMEOUT", "7200")
+    )
+
+    if job_timeout <= 0:
+        raise ValueError("Invalid indexing timeout.")
+
+
+logging.getLogger(
+    "app.services.repository_intelligence"
+).setLevel(logging.INFO)

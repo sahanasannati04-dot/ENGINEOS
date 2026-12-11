@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass
@@ -13,6 +13,59 @@ class CodeChunk:
 
 import ast
 from pathlib import Path
+
+MAX_CHUNK_CHARACTERS = 4000
+
+def split_large_chunk(chunk: CodeChunk) -> list[CodeChunk]:
+    if len(chunk.content) <= MAX_CHUNK_CHARACTERS:
+        return [chunk]
+
+    parts = []
+    offset = 0
+    part_number = 0
+    content = chunk.content
+    first_line = chunk.start_line or 1
+
+    while offset < len(content):
+        end = min(
+            offset + MAX_CHUNK_CHARACTERS,
+            len(content),
+        )
+
+        if end < len(content):
+            boundary = content.rfind("\n", offset, end)
+
+            if boundary >= offset:
+                end = boundary + 1
+
+        text = content[offset:end]
+        part_number += 1
+
+        start_line = (
+            first_line
+            + content.count("\n", 0, offset)
+        )
+
+        end_line = (
+            start_line
+            + text.rstrip("\n").count("\n")
+        )
+
+        parts.append(
+            replace(
+                chunk,
+                chunk_id=(
+                    f"{chunk.chunk_id}:part:{part_number}"
+                ),
+                content=text,
+                start_line=start_line,
+                end_line=end_line,
+            )
+        )
+
+        offset = end
+
+    return parts
 
 def chunk_python_file(
     file_path: str,
@@ -139,12 +192,22 @@ def chunk_repository(
         ):
             continue
 
+        if (
+            file_path.is_symlink()
+            or file_path.is_junction()
+            or not file_path.resolve().is_relative_to(root.resolve())
+        ):
+            continue
+
         file_chunks = chunk_python_file(
             str(file_path),
             repository_path,
         )
 
-        all_chunks.extend(file_chunks)
+        for chunk in file_chunks:
+            all_chunks.extend(
+                split_large_chunk(chunk)
+            )
 
     return all_chunks
 

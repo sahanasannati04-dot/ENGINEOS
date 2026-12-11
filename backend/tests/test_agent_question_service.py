@@ -77,6 +77,7 @@ def test_agent_question_without_conversation():
         repository_id=1,
         user_request="Find the booking conflict logic.",
         conversation_context="",
+        require_repository_evidence=True,
     )
 
 
@@ -155,6 +156,7 @@ def test_conversation_context_is_used_and_messages_are_saved():
             "USER: Find the booking conflict function.\n"
             "ASSISTANT: It is in hotel/views.py."
         ),
+        require_repository_evidence=True,
     )
 
     assert mock_add_message.call_count == 2
@@ -173,6 +175,7 @@ def test_conversation_context_is_used_and_messages_are_saved():
         content=(
             "The function checks for overlapping bookings."
         ),
+        tool_steps=fake_agent_result["steps"],
     )
 
 

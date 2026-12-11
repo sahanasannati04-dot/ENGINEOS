@@ -182,6 +182,7 @@ def test_code_modification_creates_proposal():
     proposal = {
         "repository_path": "workspace/test",
         "file_path": "app.py",
+        "is_new_file": False,
         "original_content": (
             "def hello():\n"
             "    return 'hello'\n"
@@ -273,6 +274,7 @@ def test_code_modification_proposal_resolves_repository_workspace():
             {
                 "repository_path": "workspace/repository",
                 "file_path": "app.py",
+                "is_new_file": False,
                 "original_content": "old",
                 "proposed_content": "new",
                 "diff": "-old\n+new\n",
@@ -298,158 +300,22 @@ def test_code_modification_proposal_resolves_repository_workspace():
     )
 
 
-def test_code_modification_apply_changes_file(tmp_path: Path):
-    target_file = tmp_path / "app.py"
-
-    original_content = (
-        "def hello():\n"
-        "    return 'hello'\n"
-    )
-
-    proposed_content = (
-        "def hello():\n"
-        "    return 'hello world'\n"
-    )
-
-    target_file.write_text(
-        original_content,
-        encoding="utf-8",
-    )
-
-    with patch(
-        "app.services.tools.code_modification_tool._get_repository_workspace_path",
-        return_value=str(tmp_path),
+@pytest.mark.parametrize("operation", ["apply", "rollback"])
+def test_ai_code_modification_rejects_state_changing_operations(operation):
+    with pytest.raises(
+        ValueError,
+        match="AI agent can only inspect context or prepare a proposal",
     ):
-        result = prepare_code_modification(
+        prepare_code_modification(
             db=None,
             repository_id=1,
-            modification_request="Change hello response.",
-            operation="apply",
+            modification_request="Change app.py.",
+            operation=operation,
             file_path="app.py",
-            original_content=original_content,
-            proposed_content=proposed_content,
+            original_content="old",
+            proposed_content="new",
+            applied_content="new",
         )
-
-    assert result["operation"] == "apply"
-    assert result["applied"] is True
-
-    assert target_file.read_text(
-        encoding="utf-8"
-    ) == proposed_content
-
-
-def test_code_modification_rollback_restores_file(tmp_path: Path):
-    target_file = tmp_path / "app.py"
-
-    original_content = (
-        "def hello():\n"
-        "    return 'hello'\n"
-    )
-
-    applied_content = (
-        "def hello():\n"
-        "    return 'hello world'\n"
-    )
-
-    target_file.write_text(
-        applied_content,
-        encoding="utf-8",
-    )
-
-    with patch(
-        "app.services.tools.code_modification_tool._get_repository_workspace_path",
-        return_value=str(tmp_path),
-    ):
-        result = prepare_code_modification(
-            db=None,
-            repository_id=1,
-            modification_request="Rollback hello response.",
-            operation="rollback",
-            file_path="app.py",
-            original_content=original_content,
-            applied_content=applied_content,
-        )
-
-    assert result["operation"] == "rollback"
-    assert result["rolled_back"] is True
-
-    assert target_file.read_text(
-        encoding="utf-8"
-    ) == original_content
-
-
-def test_code_modification_apply_detects_concurrent_change(
-    tmp_path: Path,
-):
-    target_file = tmp_path / "app.py"
-
-    original_content = "old\n"
-    proposed_content = "new\n"
-    concurrent_content = "someone else changed this\n"
-
-    target_file.write_text(
-        concurrent_content,
-        encoding="utf-8",
-    )
-
-    with patch(
-        "app.services.tools.code_modification_tool._get_repository_workspace_path",
-        return_value=str(tmp_path),
-    ):
-        with pytest.raises(
-            Exception,
-            match="Target file changed",
-        ):
-            prepare_code_modification(
-                db=None,
-                repository_id=1,
-                modification_request="Change app.py.",
-                operation="apply",
-                file_path="app.py",
-                original_content=original_content,
-                proposed_content=proposed_content,
-            )
-
-    assert target_file.read_text(
-        encoding="utf-8"
-    ) == concurrent_content
-
-
-def test_code_modification_rollback_detects_newer_change(
-    tmp_path: Path,
-):
-    target_file = tmp_path / "app.py"
-
-    original_content = "old\n"
-    applied_content = "new\n"
-    newer_content = "newer change\n"
-
-    target_file.write_text(
-        newer_content,
-        encoding="utf-8",
-    )
-
-    with patch(
-        "app.services.tools.code_modification_tool._get_repository_workspace_path",
-        return_value=str(tmp_path),
-    ):
-        with pytest.raises(
-            Exception,
-            match="Target file changed",
-        ):
-            prepare_code_modification(
-                db=None,
-                repository_id=1,
-                modification_request="Rollback app.py.",
-                operation="rollback",
-                file_path="app.py",
-                original_content=original_content,
-                applied_content=applied_content,
-            )
-
-    assert target_file.read_text(
-        encoding="utf-8"
-    ) == newer_content
 
 
 def test_code_modification_rejects_invalid_operation():

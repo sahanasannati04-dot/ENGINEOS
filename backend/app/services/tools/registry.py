@@ -1,3 +1,4 @@
+
 from app.services.tools.bug_analysis_tool import (
     prepare_bug_analysis,
 )
@@ -12,9 +13,6 @@ from app.services.tools.code_search_tool import (
 )
 from app.services.tools.file_inspection_tool import (
     inspect_file,
-)
-from app.services.tools.modification_validation_tool import (
-    validate_code_modification,
 )
 from app.services.tools.repository_inspection_tool import (
     inspect_repository,
@@ -40,7 +38,6 @@ TOOL_REGISTRY = {
     "prepare_code_explanation": prepare_code_explanation,
     "prepare_code_modification": prepare_code_modification,
     "prepare_test_execution": prepare_test_execution,
-    "validate_code_modification": validate_code_modification,
 }
 
 

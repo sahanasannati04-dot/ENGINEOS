@@ -1,317 +1,476 @@
 
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  createProject,
-  getCurrentUser,
-  getProjects,
-  hasSession,
-  login,
-  logout,
-  register,
-  type Project,
+  useEffect,
+  useState,
+  type FormEvent,
+} from "react";
+
+import engineApi, {
+  getToken,
   type User,
-} from "@/lib/api";
+  type Project,
+  type Repository,
+} from "@/lib/engine-api";
+
+import RepositoryWorkspace from "./repository-workspace";
+import AgentWorkspace from "./agent-workspace";
+import ModificationWorkspace from "./modification-workspace";
+import WorkflowWorkspace from "./workflow-workspace";
+
 
 export default function ProjectWorkspace() {
   const [user, setUser] = useState<User | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [mode, setMode] = useState<"login" | "register">("login");
+
+  const [selectedProjectId, setSelectedProjectId] =
+    useState<number | null>(null);
+
+  const [selectedRepository, setSelectedRepository] =
+    useState<Repository | null>(null);
+
+  const [authMode, setAuthMode] =
+    useState<"login" | "register">("login");
+
   const [email, setEmail] = useState("");
-  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+
   const [projectName, setProjectName] = useState("");
   const [description, setDescription] = useState("");
+
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const loadProjects = useCallback(async () => {
-    const result = await getProjects();
-    setProjects(result);
+  useEffect(() => {
+    let active = true;
+
+    async function restoreSession() {
+      try {
+        if (!getToken()) return;
+
+        const currentUser = await engineApi.me();
+        const currentProjects =
+          await engineApi.listProjects();
+
+        if (active) {
+          setUser(currentUser);
+          setProjects(currentProjects);
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to restore session."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void restoreSession();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const loadSession = useCallback(async () => {
-    if (!hasSession()) {
-      setUser(null);
-      setProjects([]);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const currentUser = await getCurrentUser();
-      setUser(currentUser);
-      await loadProjects();
-    } catch {
-      logout();
-      setUser(null);
-      setProjects([]);
-      setError("Your session expired. Please sign in again.");
-    } finally {
-      setLoading(false);
-    }
-  }, [loadProjects]);
-
-  useEffect(() => {
-    void loadSession();
-  }, [loadSession]);
-
-  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+  async function authenticate(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
+
+    setBusy(true);
     setError("");
     setMessage("");
-    setSaving(true);
 
     try {
-      if (mode === "register") {
-        await register({
-          email: email.trim(),
-          full_name: fullName.trim(),
-          password,
-        });
+      if (authMode === "register") {
+        await engineApi.register(
+          email.trim(),
+          fullName.trim(),
+          password
+        );
 
-        await login(email.trim(), password);
-        setMessage("Account created successfully.");
-      } else {
-        await login(email.trim(), password);
-        setMessage("Signed in successfully.");
+        setAuthMode("login");
       }
 
+      await engineApi.login(email.trim(), password);
+
+      const currentUser = await engineApi.me();
+      const currentProjects =
+        await engineApi.listProjects();
+
+      setUser(currentUser);
+      setProjects(currentProjects);
       setPassword("");
-      await loadSession();
+      setMessage("Authentication successful.");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Authentication failed."
+        err instanceof Error
+          ? err.message
+          : "Authentication failed."
       );
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
+  async function createProject(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
+
+    if (!projectName.trim()) return;
+
+    setBusy(true);
     setError("");
     setMessage("");
 
-    if (!projectName.trim()) {
-      setError("Enter a project name.");
-      return;
-    }
-
-    setSaving(true);
-
     try {
-      await createProject({
-        name: projectName.trim(),
-        description: description.trim() || undefined,
-      });
+      const project = await engineApi.createProject(
+        projectName.trim(),
+        description.trim()
+      );
+
+      setProjects((previous) => [
+        project,
+        ...previous,
+      ]);
+
+      setSelectedProjectId(project.id);
+      setSelectedRepository(null);
 
       setProjectName("");
       setDescription("");
-      await loadProjects();
-      setMessage("Project saved successfully.");
+      setMessage("Project created successfully.");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not create project."
+        err instanceof Error
+          ? err.message
+          : "Project creation failed."
       );
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  function handleLogout() {
-    logout();
-    setUser(null);
-    setProjects([]);
-    setEmail("");
-    setPassword("");
+  async function refreshProjects() {
+    setBusy(true);
     setError("");
-    setMessage("You have signed out.");
+
+    try {
+      setProjects(await engineApi.listProjects());
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to refresh projects."
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
+  function logout() {
+    engineApi.logout();
+
+    setUser(null);
+    setProjects([]);
+    setSelectedProjectId(null);
+    setSelectedRepository(null);
+    setPassword("");
+    setError("");
+    setMessage("");
+  }
+
+  if (loading) {
+    return (
+      <section className="panel project-workspace">
+        <p>Loading engineering workspace...</p>
+      </section>
+    );
+  }
+
+  const selectedProject = projects.find(
+    (project) => project.id === selectedProjectId
+  );
+
   return (
-    <section className="project-workspace panel">
-      <div className="panel-heading">
-        <div>
-          <div className="heading-with-icon">
-            <span className="panel-title-icon">◈</span>
-            <h2>My Projects</h2>
+    <div className="live-workspace">
+      <section className="panel project-workspace">
+        <div className="panel-heading">
+          <div>
+            <h2>Project workspace</h2>
+
+            <p>
+              {user
+                ? `Signed in as ${user.full_name}`
+                : "Sign in to access your projects."}
+            </p>
           </div>
-          <p>Manage projects saved to your account</p>
+
+          {user && (
+            <button
+              className="subtle-button"
+              disabled={busy}
+              onClick={logout}
+            >
+              Sign out
+            </button>
+          )}
         </div>
 
-        {user && (
-          <button
-            className="subtle-button"
-            type="button"
-            onClick={handleLogout}
+        {error && (
+          <p
+            className="project-message project-error"
+            role="alert"
           >
-            Sign out
-          </button>
-        )}
-      </div>
-
-      {error && (
-        <p className="project-message project-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {message && (
-        <p className="project-message" role="status">
-          {message}
-        </p>
-      )}
-
-      {loading ? (
-        <p className="project-empty">Checking your session...</p>
-      ) : user ? (
-        <>
-          <p className="project-welcome">
-            Signed in as <strong>{user.full_name}</strong> ({user.email})
+            {error}
           </p>
+        )}
 
-          <form className="project-create-form" onSubmit={handleCreateProject}>
-            <label className="field-label" htmlFor="new-project-name">
-              Project name
-            </label>
+        {message && (
+          <p className="project-message" role="status">
+            {message}
+          </p>
+        )}
+
+        {!user ? (
+          <form
+            className="project-auth-form"
+            onSubmit={authenticate}
+          >
+            <h3>
+              {authMode === "login"
+                ? "Sign in to ENGINEOS"
+                : "Create your account"}
+            </h3>
+
+            {authMode === "register" && (
+              <input
+                required
+                aria-label="Full name"
+                placeholder="Full name"
+                value={fullName}
+                onChange={(event) =>
+                  setFullName(event.target.value)
+                }
+              />
+            )}
+
             <input
-              id="new-project-name"
+              type="email"
               required
-              maxLength={150}
-              value={projectName}
-              onChange={(event) => setProjectName(event.target.value)}
-              placeholder="e.g. AI Engineering Agent"
+              aria-label="Email address"
+              autoComplete="email"
+              placeholder="Email address"
+              value={email}
+              onChange={(event) =>
+                setEmail(event.target.value)
+              }
             />
 
-            <label className="field-label" htmlFor="new-project-description">
-              Description (optional)
-            </label>
-            <textarea
-              id="new-project-description"
-              rows={2}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="What does this project do?"
+            <input
+              type="password"
+              required
+              aria-label="Password"
+              autoComplete={
+                authMode === "login"
+                  ? "current-password"
+                  : "new-password"
+              }
+              placeholder="Password"
+              value={password}
+              onChange={(event) =>
+                setPassword(event.target.value)
+              }
             />
 
             <button
-              className="primary-button"
               type="submit"
-              disabled={saving}
+              className="primary-button"
+              disabled={busy}
             >
-              {saving ? "Saving..." : "Create project"}
+              {busy
+                ? "Please wait..."
+                : authMode === "login"
+                  ? "Sign in"
+                  : "Register"}
             </button>
-          </form>
 
-          <div className="project-list">
-            <h3>Your saved projects ({projects.length})</h3>
-
-            {projects.length === 0 ? (
-              <p className="project-empty">
-                No projects yet. Create your first project above.
-              </p>
-            ) : (
-              projects.map((project) => (
-                <article className="project-item" key={project.id}>
-                  <div>
-                    <strong>{project.name}</strong>
-                    <p>
-                      {project.description || "No description provided."}
-                    </p>
-                    <small>
-                      Created {new Date(project.created_at).toLocaleDateString()}
-                    </small>
-                  </div>
-                  <span className="project-status">{project.status}</span>
-                </article>
-              ))
-            )}
-          </div>
-        </>
-      ) : (
-        <form className="project-auth-form" onSubmit={handleAuth}>
-          <h3>{mode === "login" ? "Sign in to ENGINEOS" : "Create your account"}</h3>
-          <p>Sign in to access projects stored in your backend database.</p>
-
-          {mode === "register" && (
-            <>
-              <label className="field-label" htmlFor="auth-full-name">
-                Full name
-              </label>
-              <input
-                id="auth-full-name"
-                required
-                maxLength={150}
-                autoComplete="name"
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                placeholder="Your full name"
-              />
-            </>
-          )}
-
-          <label className="field-label" htmlFor="auth-email">
-            Email
-          </label>
-          <input
-            id="auth-email"
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="you@example.com"
-          />
-
-          <label className="field-label" htmlFor="auth-password">
-            Password
-          </label>
-          <input
-            id="auth-password"
-            type="password"
-            required
-            minLength={8}
-            autoComplete={
-              mode === "login" ? "current-password" : "new-password"
-            }
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="At least 8 characters"
-          />
-
-          <button
-            className="primary-button"
-            type="submit"
-            disabled={saving}
-          >
-            {saving
-              ? "Please wait..."
-              : mode === "login"
-                ? "Sign in"
-                : "Create account"}
-          </button>
-
-          <p className="project-auth-switch">
-            {mode === "login"
-              ? "New to ENGINEOS?"
-              : "Already have an account?"}{" "}
             <button
               type="button"
+              className="subtle-button"
+              disabled={busy}
               onClick={() => {
-                setMode(mode === "login" ? "register" : "login");
+                setAuthMode(
+                  authMode === "login"
+                    ? "register"
+                    : "login"
+                );
                 setError("");
-                setMessage("");
               }}
             >
-              {mode === "login" ? "Create account" : "Sign in"}
+              {authMode === "login"
+                ? "Create an account"
+                : "Already registered? Sign in"}
             </button>
-          </p>
-        </form>
+          </form>
+        ) : (
+          <>
+            <div className="repository-summary">
+              <article className="metric-card">
+                <p className="metric-label">
+                  Your projects
+                </p>
+
+                <strong>{projects.length}</strong>
+              </article>
+
+              <article className="metric-card">
+                <p className="metric-label">
+                  Active repository
+                </p>
+
+                <strong style={{ fontSize: 18 }}>
+                  {selectedRepository?.name || "None"}
+                </strong>
+              </article>
+            </div>
+
+            <form
+              className="project-create-form"
+              onSubmit={createProject}
+            >
+              <h3>Create a project</h3>
+
+              <input
+                required
+                maxLength={150}
+                aria-label="Project name"
+                placeholder="Project name"
+                value={projectName}
+                onChange={(event) =>
+                  setProjectName(event.target.value)
+                }
+              />
+
+              <textarea
+                aria-label="Project description"
+                placeholder="Project description"
+                value={description}
+                onChange={(event) =>
+                  setDescription(event.target.value)
+                }
+              />
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={busy}
+              >
+                Create project
+              </button>
+            </form>
+
+            <div className="project-list">
+              <div className="panel-heading">
+                <h3>Your projects</h3>
+
+                <button
+                  className="subtle-button"
+                  disabled={busy}
+                  onClick={() => void refreshProjects()}
+                >
+                  Refresh
+                </button>
+              </div>
+
+              {projects.length === 0 && (
+                <p className="project-empty">
+                  Create your first engineering project.
+                </p>
+              )}
+
+              {projects.map((project) => (
+                <article
+                  className="project-item"
+                  key={project.id}
+                >
+                  <div>
+                    <strong>{project.name}</strong>
+
+                    <p>
+                      {project.description ||
+                        "No description"}
+                    </p>
+
+                    <small>
+                      Status: {project.status}
+                    </small>
+                  </div>
+
+                  <button
+                    className={
+                      selectedProjectId === project.id
+                        ? "primary-button"
+                        : "subtle-button"
+                    }
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedProjectId(project.id);
+                      setSelectedRepository(null);
+                    }}
+                  >
+                    {selectedProjectId === project.id
+                      ? "Selected"
+                      : "Open project"}
+                  </button>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      {user && selectedProject && (
+        <RepositoryWorkspace
+          key={selectedProject.id}
+          projectId={selectedProject.id}
+          onSelect={setSelectedRepository}
+        />
       )}
-    </section>
+
+      {user &&
+        selectedProject &&
+        selectedRepository && (
+          <AgentWorkspace
+            key={selectedRepository.id}
+            projectId={selectedProject.id}
+            repository={selectedRepository}
+          />
+        )}
+
+      {user && selectedProject && selectedRepository && (
+        <ModificationWorkspace
+          key={`modifications-${selectedRepository.id}`}
+          projectId={selectedProject.id}
+          repositoryId={selectedRepository.id}
+        />
+      )}
+
+      {user && selectedProject && selectedRepository && (
+        <WorkflowWorkspace
+          key={`workflow-${selectedRepository.id}`}
+          repositoryId={selectedRepository.id}
+        />
+      )}
+    </div>
   );
 }

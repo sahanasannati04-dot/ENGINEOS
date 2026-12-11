@@ -1,110 +1,96 @@
+import logging
 import time
 
+import httpx
 from google import genai
 from google.genai import types
-
 from app.core.config import get_settings
 from app.services.llm.provider import LLMProvider
 
+logger = logging.getLogger("engineos.performance")
+
 
 class GeminiProvider(LLMProvider):
-    """
-    Gemini implementation of the LLM provider interface.
-
-    Uses Google's Interactions API for text generation.
-
-    The Google GenAI SDK retry mechanism is disabled so that
-    retry behavior is controlled by this provider.
-    """
-
-    def __init__(
-        self,
-        model: str = "gemini-3.8-flash",
-        max_retries: int = 2,
-    ):
+    def __init__(self, model=None, max_retries=None):
         settings = get_settings()
 
         if not settings.gemini_api_key:
-            raise ValueError(
-                "GEMINI_API_KEY is not configured."
-            )
+            raise ValueError("GEMINI_API_KEY is not configured.")
 
-        self.model = model
-        self.max_retries = max_retries
+        self.model = model or settings.gemini_model
+        self.max_retries = (
+            settings.gemini_max_retries
+            if max_retries is None
+            else max_retries
+        )
+
+        if type(self.max_retries) is not int or not 0 <= self.max_retries <= 3:
+            raise ValueError("Invalid Gemini retry limit.")
+
+        self.models = list(dict.fromkeys([
+            self.model,
+            *(
+                name.strip()
+                for name in settings.gemini_fallback_models.split(",")
+                if name.strip()
+            ),
+        ]))
 
         self.client = genai.Client(
             api_key=settings.gemini_api_key,
             http_options=types.HttpOptions(
-                retry_options=types.HttpRetryOptions(
-                    attempts=1,
-                ),
+                timeout=settings.gemini_timeout_ms,
+                retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
 
-    def _is_quota_exhausted_error(
-        self,
-        error: Exception,
-    ) -> bool:
-        """
-        Detect a hard quota exhaustion response.
-
-        These errors should never be retried because the API
-        explicitly indicates that the project's quota has been
-        exhausted.
-        """
-
-        error_text = str(error).lower()
-
-        quota_markers = (
-            "resource_exhausted",
-            "quota exceeded",
-            "exceeded your current quota",
-            "generate_content_free_tier_requests",
+    def _is_quota_exhausted_error(self, error):
+        message = str(error).lower()
+        return any(marker in message for marker in (
             "daily quota",
-            "quota limit",
+            "per day",
+            "perday",
+            "requests_per_day",
+            "billing quota",
+        ))
+
+    def _is_retryable_error(self, error):
+        if type(error).__name__ in {
+            "APITimeoutError",
+            "APIConnectionError",
+        }:
+            return True
+
+        code = getattr(error, "code", None)
+
+        if code is not None:
+            return str(code) in {
+                "408", "429", "500", "502", "503", "504"
+            }
+
+        return isinstance(
+            error,
+            (httpx.TransportError, TimeoutError, ConnectionError)
+        ) or any(
+            marker in str(error).lower()
+            for marker in (
+                "503",
+                "429",
+                "service unavailable",
+                "rate limit",
+                "resource_exhausted",
+                "temporarily unavailable",
+                "unexpected_eof_while_reading",
+                "connection reset",
+                "connection aborted",
+                "connection refused",
+                "timed out",
+                "read timeout",
+                "high demand",
+            )
         )
 
-        return any(
-            marker in error_text
-            for marker in quota_markers
-        )
-
-    def _is_retryable_error(
-        self,
-        error: Exception,
-    ) -> bool:
-        """
-        Determine whether a Gemini error is likely temporary.
-        """
-
-        error_text = str(error).lower()
-
-        retryable_markers = (
-            "503",
-            "service_unavailable",
-            "service unavailable",
-            "high demand",
-            "temporarily unavailable",
-            "temporary",
-            "429",
-            "too many requests",
-            "rate limit",
-        )
-
-        return any(
-            marker in error_text
-            for marker in retryable_markers
-        )
-
-    def generate(
-        self,
-        prompt: str,
-        system_prompt: str | None = None,
-    ) -> str:
-        """
-        Generate a text response from Gemini.
-        """
-
+    def generate(self, prompt, system_prompt=None):
         if not prompt.strip():
             return ""
 
@@ -112,57 +98,60 @@ class GeminiProvider(LLMProvider):
 
         if system_prompt:
             inputs = (
-                f"System instructions:\n"
-                f"{system_prompt}\n\n"
-                f"User request:\n"
-                f"{prompt}"
+                f"System instructions:\n{system_prompt}\n\n"
+                f"User request:\n{prompt}"
             )
 
-        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            model = self.models[attempt % len(self.models)]
+            started = time.perf_counter()
 
-        total_attempts = self.max_retries + 1
-
-        for attempt in range(total_attempts):
             try:
-                interaction = self.client.interactions.create(
-                    model=self.model,
+                response = self.client.interactions.create(
+                    model=model,
                     input=inputs,
                 )
 
-                output_text = interaction.output_text
+                output = response.output_text
 
-                if not output_text:
+                if not isinstance(output, str) or not output.strip():
                     raise RuntimeError(
                         "Gemini returned an empty response."
                     )
 
-                return output_text
+                logger.info(
+                    "Gemini model=%s attempt=%d duration=%.3fs",
+                    model,
+                    attempt + 1,
+                    time.perf_counter() - started,
+                )
+
+                return output
 
             except Exception as error:
-                last_error = error
+                logger.warning(
+                    "Gemini model=%s attempt=%d failed; type=%s",
+                    model,
+                    attempt + 1,
+                    type(error).__name__,
+                )
 
                 if self._is_quota_exhausted_error(error):
                     raise RuntimeError(
-                        "Gemini API quota has been exhausted. "
-                        "Please try again after the quota resets."
+                        "Gemini API daily quota exhausted."
                     ) from error
 
                 if not self._is_retryable_error(error):
-                    raise
-
-                if attempt >= total_attempts - 1:
                     raise RuntimeError(
-                        "Gemini service is temporarily unavailable "
-                        "after multiple retry attempts."
+                        "Gemini could not complete the AI request."
                     ) from error
 
-                delay = 2 ** attempt
+                if attempt == self.max_retries:
+                    raise RuntimeError(
+                        "Gemini service temporarily unavailable "
+                        "after bounded retries."
+                    ) from error
 
-                time.sleep(delay)
+                time.sleep(min(2 ** attempt, 4))
 
-        if last_error is not None:
-            raise last_error
-
-        raise RuntimeError(
-            "Gemini generation failed unexpectedly."
-        )
+        raise RuntimeError("Gemini generation failed unexpectedly.")

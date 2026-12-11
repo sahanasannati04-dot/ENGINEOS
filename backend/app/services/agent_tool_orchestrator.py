@@ -2,187 +2,85 @@
 from __future__ import annotations
 
 from typing import Any
+import logging
+from time import perf_counter
+
+logger = logging.getLogger("engineos.performance")
 
 from app.services.tool_calling_service import select_tool
-from app.services.tools.executor import execute_tool
+from app.services.tools.executor import execute_tool, ToolExecutionError
+from app.services.tools.argument_validation import validate_agent_arguments
+
 
 MAX_AGENT_STEPS = 5
-MAX_MODIFICATION_RECOVERY_ATTEMPTS = 2
+MAX_ARGUMENT_CORRECTIONS = 1
 
 STATE_CHANGING_TOOL = "prepare_code_modification"
 
-STATE_CHANGING_OPERATIONS = {
+BLOCKED_OPERATIONS = {
     "apply",
     "rollback",
 }
 
-READ_ONLY_OPERATIONS = {
+ALLOWED_MODIFICATION_OPERATIONS = {
     "context",
     "prepare",
 }
 
 
-def _is_state_changing_operation(
-    tool_name: str,
-    arguments: dict[str, Any],
-) -> bool:
-    return (
-        tool_name == STATE_CHANGING_TOOL
-        and arguments.get("operation")
-        in STATE_CHANGING_OPERATIONS
-    )
-
-
-def _requires_approval(
-    tool_name: str,
-    arguments: dict[str, Any],
-) -> bool:
-    return _is_state_changing_operation(
-        tool_name,
-        arguments,
-    )
-
-
-def _is_successful_apply(
-    tool_name: str,
-    arguments: dict[str, Any],
-    result: Any,
-) -> bool:
-    if tool_name != STATE_CHANGING_TOOL:
-        return False
-
-    if arguments.get("operation") != "apply":
-        return False
-
-    if not isinstance(result, dict):
-        return False
-
-    return result.get("applied") is True
-
-
-def _extract_modification_id(result: Any) -> int:
-    if not isinstance(result, dict):
-        raise ValueError(
-            "Applied modification did not return a valid "
-            "modification_id."
-        )
-
-    modification_id = result.get("modification_id")
-
-    if not isinstance(modification_id, int):
-        raise ValueError(
-            "Applied modification did not return a valid "
-            "modification_id."
-        )
-
-    return modification_id
-
-
-def _build_validation_arguments(
-    repository_id: int,
-    apply_result: Any,
-) -> dict[str, Any]:
-    return {
-        "db": None,
-        "repository_id": repository_id,
-        "modification_id": _extract_modification_id(
-            apply_result
-        ),
+def _sanitize_tool_result(value):
+    blocked = {
+        "repository_path",
+        "workspace_path",
+        "absolute_path",
+        "api_key",
+        "gemini_api_key",
+        "password",
+        "jwt_secret_key",
+        "access_token",
+        "refresh_token",
+        "authorization",
+        "credentials",
+        "secret",
+        "db",
     }
 
+    if isinstance(value, dict):
+        return {
+            key: _sanitize_tool_result(item)
+            for key, item in value.items()
+            if str(key).lower() not in blocked
+        }
 
-def _build_prepared_operation_arguments(
-    arguments: dict[str, Any],
-    prepared_result: dict[str, Any],
-) -> dict[str, Any]:
-    updated_arguments = dict(arguments)
+    if isinstance(value, list):
+        return [
+            _sanitize_tool_result(item)
+            for item in value
+        ]
 
-    modification_id = prepared_result.get(
-        "modification_id"
-    )
-
-    if isinstance(modification_id, int):
-        updated_arguments["modification_id"] = (
-            modification_id
+    if isinstance(value, tuple):
+        return tuple(
+            _sanitize_tool_result(item)
+            for item in value
         )
 
-    proposal = prepared_result.get("proposal")
-
-    if not isinstance(proposal, dict):
-        return updated_arguments
-
-    operation = arguments.get("operation")
-
-    original_content = proposal.get(
-        "original_content"
-    )
-    proposed_content = proposal.get(
-        "proposed_content"
-    )
-    applied_content = proposal.get(
-        "applied_content"
-    )
-    diff = proposal.get("diff")
-
-    if original_content is not None:
-        updated_arguments["original_content"] = (
-            original_content
-        )
-
-    if diff is not None:
-        updated_arguments["diff"] = diff
-
-    if operation == "apply":
-        if proposed_content is not None:
-            updated_arguments["proposed_content"] = (
-                proposed_content
-            )
-
-        updated_arguments.pop(
-            "applied_content",
-            None,
-        )
-
-    elif operation == "rollback":
-        if applied_content is not None:
-            updated_arguments["applied_content"] = (
-                applied_content
-            )
-        elif proposed_content is not None:
-            updated_arguments["applied_content"] = (
-                proposed_content
-            )
-
-        updated_arguments.pop(
-            "proposed_content",
-            None,
-        )
-
-    return updated_arguments
+    return value
 
 
-def _validation_passed(result: Any) -> bool:
+def _is_terminal_repeated_search(
+    tool_name: str,
+    result: Any,
+) -> bool:
+    if tool_name != "search_code":
+        return False
+
+    if isinstance(result, list):
+        return True
+
     if not isinstance(result, dict):
         return False
 
-    validation = result.get("validation")
-
-    if not isinstance(validation, dict):
-        return False
-
-    return validation.get("passed") is True
-
-
-def _validation_failed(result: Any) -> bool:
-    if not isinstance(result, dict):
-        return False
-
-    validation = result.get("validation")
-
-    if not isinstance(validation, dict):
-        return False
-
-    return validation.get("passed") is False
+    return "matches" in result
 
 
 def _is_same_selection(
@@ -195,68 +93,73 @@ def _is_same_selection(
     return first == second
 
 
-def _is_terminal_repeated_search(
+def _build_selection(
     tool_name: str,
-    result: Any,
-) -> bool:
-    if tool_name != "search_code":
-        return False
-
-    if not isinstance(result, dict):
-        return False
-
-    return "matches" in result
-
-
-def _run_failure_recovery(
-    db: Any,
-    repository_id: int,
-    modification_id: int | None,
-    validation_result: dict[str, Any],
+    arguments: dict[str, Any],
 ) -> dict[str, Any]:
-    from app.services.modification.failure_recovery_service import (
-        ModificationFailureRecoveryService,
-    )
-
-    recovery_service = ModificationFailureRecoveryService()
-
-    context = recovery_service.analyze_failure(
-        db=db,
-        repository_id=repository_id,
-        modification_id=modification_id,
-        validation_result=validation_result,
-    )
-
-    return recovery_service.build_result(context)
+    return {
+        "action": "tool_call",
+        "tool_name": tool_name,
+        "arguments": {
+            key: value
+            for key, value in arguments.items()
+            if key != "db"
+        },
+    }
 
 
 def run_agent_tool(
     db: Any,
     repository_id: int,
     user_request: str,
-    approved: bool = False,
     conversation_context: str = "",
 ) -> dict[str, Any]:
-    steps: list[dict[str, Any]] = []
+    """
+    Run the multi-step AI tool workflow.
 
-    prepared_modification: dict[str, Any] | None = None
+    The AI may inspect repository context and prepare modification
+    proposals. Applying and rolling back modifications are restricted
+    to separate authenticated user actions.
+    """
+
+    steps: list[dict[str, Any]] = []
 
     previous_selection: dict[str, Any] | None = None
     previous_result: Any = None
 
-    approval_available = approved
-    state_change_completed = False
+    seen_read_only_selections = []
+    agent_started = perf_counter()
+    argument_corrections = 0
+    correction_feedback = ""
 
-    recovery_attempts = 0
+    for selection_index in range(
+        MAX_AGENT_STEPS + MAX_ARGUMENT_CORRECTIONS
+    ):
+        if (
+            selection_index
+            >= MAX_AGENT_STEPS + argument_corrections
+            or len(steps) >= MAX_AGENT_STEPS
+        ):
+            break
+        selection_started = perf_counter()
+        selection_kwargs = {
+            "user_request": user_request,
+            "conversation_context": conversation_context,
+            "execution_history": steps,
+        }
 
-    for _ in range(MAX_AGENT_STEPS):
-        # Gemini receives the original request, conversation history,
-        # and all completed tool steps so it can choose the next
-        # useful operation based on actual execution results.
-        selection = select_tool(
-            user_request=user_request,
-            conversation_context=conversation_context,
-            execution_history=steps,
+        if correction_feedback:
+            selection_kwargs["correction_feedback"] = (
+                correction_feedback
+            )
+
+        selection = select_tool(**selection_kwargs)
+        correction_feedback = ""
+
+
+        logger.info(
+            "Agent tool selection: %.3fs",
+            perf_counter() - selection_started,
         )
 
         if not isinstance(selection, dict):
@@ -298,28 +201,119 @@ def run_agent_tool(
         raw_arguments = selection.get("arguments")
 
         if not isinstance(raw_arguments, dict):
-            raw_arguments = {}
+            raise ToolExecutionError(
+                "Invalid tool arguments."
+            )
 
+        # Never trust database sessions or repository identifiers
+        # supplied by the AI model.
         arguments = dict(raw_arguments)
-
-        arguments.setdefault("db", db)
-        arguments.setdefault(
-            "repository_id",
-            repository_id,
-        )
+        arguments["db"] = db
+        arguments["repository_id"] = repository_id
 
         operation = arguments.get("operation")
 
-        current_selection = {
-            "action": "tool_call",
-            "tool_name": tool_name,
-            "arguments": {
-                key: value
-                for key, value in arguments.items()
-                if key != "db"
-            },
-        }
+        if (
+            tool_name == STATE_CHANGING_TOOL
+            and operation is not None
+            and not isinstance(operation, str)
+        ):
+            raise ToolExecutionError(
+                "Invalid modification operation."
+            )
 
+        # The AI cannot apply or roll back modifications.
+        if (
+            tool_name == STATE_CHANGING_TOOL
+            and operation in BLOCKED_OPERATIONS
+        ):
+            return {
+                "action": "authenticated_action_required",
+                "approval_required": True,
+                "message": (
+                    "Applying and rolling back code modifications "
+                    "require a separate authenticated user action."
+                ),
+                "tool_name": tool_name,
+                "operation": operation,
+                "steps": steps,
+            }
+
+        # Reject unexpected modification operations.
+        if (
+            tool_name == STATE_CHANGING_TOOL
+            and operation is not None
+            and operation not in ALLOWED_MODIFICATION_OPERATIONS
+        ):
+            return {
+                "action": "operation_blocked",
+                "message": (
+                    "Only context inspection and proposal preparation "
+                    "are supported by the AI modification tool."
+                ),
+                "tool_name": tool_name,
+                "operation": operation,
+                "steps": steps,
+            }
+
+        try:
+            arguments = validate_agent_arguments(
+                tool_name,
+                arguments,
+            )
+        except ToolExecutionError as exc:
+            # Validation errors contain fixed, safe messages.
+            # Never log raw arguments or proposed source code.
+            logger.warning(
+                "Agent argument validation rejected: %s",
+                str(exc),
+            )
+
+            # Only retry before execution. Never retry an
+            # operation that may already have changed state.
+            if (
+                argument_corrections
+                >= MAX_ARGUMENT_CORRECTIONS
+            ):
+                raise
+
+            # Do not retry after a proposal has been prepared.
+            if any(
+                step["tool_name"] == STATE_CHANGING_TOOL
+                and step["arguments"].get("operation")
+                == "prepare"
+                for step in steps
+            ):
+                raise
+
+            argument_corrections += 1
+
+            correction_feedback = (
+                "The previous tool arguments were rejected: "
+                + str(exc)
+                + " No rejected tool was executed. "
+                "Use the exact supported arguments. "
+                "For a modification proposal, explicitly "
+                "select operation=prepare and include "
+                "file_path and complete proposed_content. "
+                "For context, omit both fields. "
+                "Inspect the target file first if necessary. "
+                "Never apply or roll back modifications."
+            )
+
+            logger.info(
+                "Agent argument correction attempt %s/%s",
+                argument_corrections,
+                MAX_ARGUMENT_CORRECTIONS,
+            )
+            continue
+
+        current_selection = _build_selection(
+            tool_name,
+            arguments,
+        )
+
+        # Stop when the model repeats a terminal code search.
         if (
             _is_same_selection(
                 previous_selection,
@@ -337,185 +331,56 @@ def run_agent_tool(
                 "steps": steps,
             }
 
-        if (
-            tool_name == STATE_CHANGING_TOOL
-            and operation in {"apply", "rollback"}
-            and prepared_modification is not None
-        ):
-            arguments = _build_prepared_operation_arguments(
-                arguments,
-                prepared_modification,
-            )
-
-            current_selection = {
-                "action": "tool_call",
-                "tool_name": tool_name,
-                "arguments": {
-                    key: value
-                    for key, value in arguments.items()
-                    if key != "db"
-                },
-            }
-
-        if _requires_approval(
-            tool_name,
-            arguments,
-        ):
-            if not approval_available:
+        # Avoid repeated read-only operations anywhere in
+        # the current execution history.
+        if tool_name != STATE_CHANGING_TOOL:
+            if current_selection in seen_read_only_selections:
+                logger.info(
+                    "Duplicate read-only tool stopped: %s",
+                    tool_name,
+                )
                 return {
-                    "action": "approval_required",
-                    "approval_required": True,
-                    "tool_name": tool_name,
-                    "arguments": arguments,
+                    "action": "tool_call",
+                    "tool_name": steps[-1]["tool_name"],
+                    "result": steps[-1]["result"],
                     "steps": steps,
                 }
+
+            seen_read_only_selections.append(current_selection)
+
+        tool_started = perf_counter()
 
         result = execute_tool(
             tool_name,
             arguments,
         )
 
+        result = _sanitize_tool_result(result)
+
         step = {
+            "step": len(steps) + 1,
             "tool_name": tool_name,
-            "arguments": arguments,
+            "arguments": {
+                key: value
+                for key, value in arguments.items()
+                if key != "db"
+            },
             "result": result,
         }
 
         steps.append(step)
 
-        if (
-            tool_name == STATE_CHANGING_TOOL
-            and operation == "prepare"
-            and isinstance(result, dict)
-        ):
-            if isinstance(
-                result.get("modification_id"),
-                int,
-            ):
-                prepared_modification = result
-
-            previous_selection = current_selection
-            previous_result = result
-
-            continue
-
-        if (
-            tool_name == STATE_CHANGING_TOOL
-            and operation == "rollback"
-        ):
-            approval_available = False
-
-            return {
-                "action": "tool_call",
-                "tool_name": tool_name,
-                "result": result,
-                "steps": steps,
-            }
-
-        if _is_successful_apply(
+        logger.info(
+            "Agent tool %s: %.3fs; cumulative: %.3fs",
             tool_name,
-            arguments,
-            result,
+            perf_counter() - tool_started,
+            perf_counter() - agent_started,
+        )
+
+        if (
+            tool_name == STATE_CHANGING_TOOL
+            and arguments.get("operation") == "prepare"
         ):
-            approval_available = False
-            state_change_completed = True
-
-            validation_arguments = _build_validation_arguments(
-                repository_id,
-                result,
-            )
-
-            validation_arguments["db"] = db
-
-            validation_result = execute_tool(
-                "validate_code_modification",
-                validation_arguments,
-            )
-
-            steps.append(
-                {
-                    "tool_name": "validate_code_modification",
-                    "arguments": validation_arguments,
-                    "result": validation_result,
-                }
-            )
-
-            if _validation_failed(validation_result):
-                if (
-                    recovery_attempts
-                    >= MAX_MODIFICATION_RECOVERY_ATTEMPTS
-                ):
-                    return {
-                        "action": "tool_call",
-                        "tool_name": (
-                            "validate_code_modification"
-                        ),
-                        "result": validation_result,
-                        "steps": steps,
-                    }
-
-                recovery_attempts += 1
-
-                recovery_result = _run_failure_recovery(
-                    db=db,
-                    repository_id=repository_id,
-                    modification_id=result.get(
-                        "modification_id"
-                    ),
-                    validation_result=validation_result,
-                )
-
-                steps.append(
-                    {
-                        "tool_name": "failure_recovery",
-                        "arguments": {
-                            "repository_id": repository_id,
-                            "modification_id": result.get(
-                                "modification_id"
-                            ),
-                        },
-                        "result": recovery_result,
-                    }
-                )
-
-                return {
-                    "action": "tool_call",
-                    "tool_name": "failure_recovery",
-                    "result": recovery_result,
-                    "steps": steps,
-                }
-
-            if (
-                _validation_passed(validation_result)
-                and prepared_modification is not None
-            ):
-                return {
-                    "action": "tool_call",
-                    "tool_name": (
-                        "validate_code_modification"
-                    ),
-                    "result": validation_result,
-                    "steps": steps,
-                }
-
-            previous_selection = {
-                "action": "tool_call",
-                "tool_name": (
-                    "validate_code_modification"
-                ),
-                "arguments": {
-                    "repository_id": repository_id,
-                    "modification_id": result.get(
-                        "modification_id"
-                    ),
-                },
-            }
-
-            previous_result = validation_result
-
-            continue
-
-        if state_change_completed:
             return {
                 "action": "tool_call",
                 "tool_name": tool_name,

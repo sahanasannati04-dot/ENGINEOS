@@ -103,119 +103,19 @@ def test_clone_failure_marks_repository_failed(mock_db):
     mock_db.close.assert_called_once()
 
 
-def test_ingestion_failure_cleans_workspace_and_clears_reference(
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Embedding failed",
+        "Indexing failed",
+        "Quota exceeded",
+        "Network unavailable",
+    ],
+)
+def test_ingestion_failure_preserves_workspace(
     mock_db,
-):
-    repository = mock_db.get.return_value
-
-    with (
-        patch(
-            "app.services.queue.repository_jobs.SessionLocal",
-            return_value=mock_db,
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.clone_repository",
-            return_value=("test-123", MagicMock()),
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.delete_workspace",
-            return_value=True,
-        ) as mock_delete,
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.workspace_exists",
-            return_value=False,
-        ) as mock_exists,
-        patch(
-            "app.services.queue.repository_jobs.ingest_repository_chunks",
-            side_effect=RuntimeError("Embedding failed"),
-        ),
-    ):
-        with pytest.raises(RuntimeError, match="Embedding failed"):
-            asyncio.run(
-                ingest_repository_job({}, 1)
-            )
-
-    mock_delete.assert_called_once_with("test-123")
-    mock_exists.assert_called_once_with("test-123")
-    assert repository.status == "failed"
-    assert repository.workspace_id is None
-    mock_db.close.assert_called_once()
-
-
-def test_missing_workspace_is_treated_as_cleaned(mock_db):
-    repository = mock_db.get.return_value
-
-    with (
-        patch(
-            "app.services.queue.repository_jobs.SessionLocal",
-            return_value=mock_db,
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.clone_repository",
-            return_value=("test-123", MagicMock()),
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.delete_workspace",
-            return_value=False,
-        ) as mock_delete,
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.workspace_exists",
-            return_value=False,
-        ) as mock_exists,
-        patch(
-            "app.services.queue.repository_jobs.ingest_repository_chunks",
-            side_effect=RuntimeError("Indexing failed"),
-        ),
-    ):
-        with pytest.raises(RuntimeError, match="Indexing failed"):
-            asyncio.run(
-                ingest_repository_job({}, 1)
-            )
-
-    mock_delete.assert_called_once_with("test-123")
-    mock_exists.assert_called_once_with("test-123")
-    assert repository.status == "failed"
-    assert repository.workspace_id is None
-
-
-def test_incomplete_cleanup_preserves_workspace_reference(mock_db):
-    repository = mock_db.get.return_value
-
-    with (
-        patch(
-            "app.services.queue.repository_jobs.SessionLocal",
-            return_value=mock_db,
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.clone_repository",
-            return_value=("test-123", MagicMock()),
-        ),
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.delete_workspace",
-            return_value=False,
-        ) as mock_delete,
-        patch(
-            "app.services.queue.repository_jobs.workspace_service.workspace_exists",
-            return_value=True,
-        ) as mock_exists,
-        patch(
-            "app.services.queue.repository_jobs.ingest_repository_chunks",
-            side_effect=RuntimeError("Indexing failed"),
-        ),
-    ):
-        with pytest.raises(RuntimeError, match="Indexing failed"):
-            asyncio.run(
-                ingest_repository_job({}, 1)
-            )
-
-    mock_delete.assert_called_once_with("test-123")
-    mock_exists.assert_called_once_with("test-123")
-    assert repository.status == "failed"
-    assert repository.workspace_id == "test-123"
-
-
-def test_cleanup_verification_failure_preserves_workspace_reference(
-    mock_db,
+    message,
 ):
     repository = mock_db.get.return_value
 
@@ -232,20 +132,187 @@ def test_cleanup_verification_failure_preserves_workspace_reference(
             "app.services.queue.repository_jobs.workspace_service.delete_workspace",
         ) as mock_delete,
         patch(
-            "app.services.queue.repository_jobs.workspace_service.workspace_exists",
-            side_effect=OSError("Verification failed"),
-        ),
-        patch(
             "app.services.queue.repository_jobs.ingest_repository_chunks",
-            side_effect=RuntimeError("Indexing failed"),
+            side_effect=RuntimeError(message),
         ),
     ):
-        with pytest.raises(RuntimeError, match="Indexing failed"):
+        with pytest.raises(RuntimeError, match=message):
+            asyncio.run(ingest_repository_job({}, 1))
+
+    mock_delete.assert_not_called()
+    assert repository.status == "failed"
+    assert repository.workspace_id == "test-123"
+    mock_db.rollback.assert_called()
+    mock_db.close.assert_called_once()
+
+
+def test_duplicate_ready_job_does_not_change_repository(mock_db):
+    repository = mock_db.get.return_value
+    repository.status = "ready"
+    repository.workspace_id = "existing"
+
+    with (
+        patch(
+            "app.services.queue.repository_jobs.SessionLocal",
+            return_value=mock_db,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.clone_repository"
+        ) as clone,
+    ):
+        result = asyncio.run(
+            ingest_repository_job({}, 1)
+        )
+
+    assert result["skipped"] is True
+    assert repository.status == "ready"
+    assert repository.workspace_id == "existing"
+
+    clone.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+def test_failed_workspace_reused(mock_db, tmp_path):
+    repository = mock_db.get.return_value
+    repository.status = "failed"
+    repository.workspace_id = "a" * 32
+
+    (tmp_path / ".git").mkdir()
+
+    with (
+        patch(
+            "app.services.queue.repository_jobs.SessionLocal",
+            return_value=mock_db,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.get_workspace_path",
+            return_value=tmp_path,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.subprocess.check_output",
+            side_effect=[
+                str(tmp_path.resolve()),
+                str((tmp_path / ".git").resolve()),
+                "valid-head",
+                repository.url,
+                "main",
+                "",
+                "example.py",
+            ],
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.clone_repository"
+        ) as clone,
+        patch(
+            "app.services.queue.repository_jobs.ingest_repository_chunks",
+            return_value={"chunks_created": 5},
+        ),
+    ):
+        result = asyncio.run(
+            ingest_repository_job({}, 1)
+        )
+
+    assert result["status"] == "ready"
+    assert result["workspace_id"] == "a" * 32
+    clone.assert_not_called()
+
+def test_failed_workspace_mismatch_preserved(mock_db, tmp_path):
+    repository = mock_db.get.return_value
+    repository.status = "failed"
+    repository.workspace_id = "a" * 32
+
+    (tmp_path / ".git").mkdir()
+
+    with (
+        patch(
+            "app.services.queue.repository_jobs.SessionLocal",
+            return_value=mock_db,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.get_workspace_path",
+            return_value=tmp_path,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.subprocess.check_output",
+            side_effect=[
+                str(tmp_path.resolve()),
+                str((tmp_path / ".git").resolve()),
+                "valid-head",
+                "wrong-origin",
+            ],
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.delete_workspace"
+        ) as delete,
+    ):
+        with pytest.raises(ValueError, match="origin mismatch"):
             asyncio.run(
                 ingest_repository_job({}, 1)
             )
 
-    mock_delete.assert_called_once_with("test-123")
+    assert repository.status == "failed"
+    assert repository.workspace_id == "a" * 32
+    delete.assert_not_called()
+
+
+def test_parent_git_repository_is_rejected(mock_db, tmp_path):
+    repository = mock_db.get.return_value
+    repository.status = "failed"
+    repository.workspace_id = "a" * 32
+
+    (tmp_path / ".git").mkdir()
+
+    with (
+        patch(
+            "app.services.queue.repository_jobs.SessionLocal",
+            return_value=mock_db,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.get_workspace_path",
+            return_value=tmp_path,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.subprocess.check_output",
+            return_value=str(tmp_path.parent.resolve()),
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.delete_workspace",
+        ) as delete,
+        patch(
+            "app.services.queue.repository_jobs.ingest_repository_chunks",
+        ) as ingest,
+    ):
+        with pytest.raises(ValueError, match="boundary mismatch"):
+            asyncio.run(ingest_repository_job({}, 1))
+
+    delete.assert_not_called()
+    ingest.assert_not_called()
+    assert repository.status == "failed"
+    assert repository.workspace_id == "a" * 32
+
+
+def test_empty_index_cannot_be_ready(mock_db):
+    repository = mock_db.get.return_value
+
+    with (
+        patch(
+            "app.services.queue.repository_jobs.SessionLocal",
+            return_value=mock_db,
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.clone_repository",
+            return_value=("test-123", MagicMock()),
+        ),
+        patch(
+            "app.services.queue.repository_jobs.ingest_repository_chunks",
+            return_value={"chunks_created": 0},
+        ),
+        patch(
+            "app.services.queue.repository_jobs.workspace_service.delete_workspace",
+        ) as delete,
+    ):
+        with pytest.raises(ValueError, match="No indexable"):
+            asyncio.run(ingest_repository_job({}, 1))
+
     assert repository.status == "failed"
     assert repository.workspace_id == "test-123"
-    mock_db.close.assert_called_once()
+    delete.assert_not_called()

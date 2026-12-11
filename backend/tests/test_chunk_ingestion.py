@@ -134,7 +134,7 @@ def test_invalid_embedding_values_are_rejected(invalid_value):
     db.execute.assert_not_called()
     db.commit.assert_not_called()
 
-def test_empty_repository_removes_old_chunks():
+def test_empty_repository_preserves_old_chunks():
     db = MagicMock()
     provider = make_provider([])
 
@@ -142,21 +142,22 @@ def test_empty_repository_removes_old_chunks():
         "app.services.repository_intelligence.chunk_ingestion.chunk_repository",
         return_value=[],
     ):
-        result = ingest_repository_chunks(
-            db=db,
-            repository_id=1,
-            repository_path="workspace/test",
-            embedding_provider=provider,
-        )
+        with pytest.raises(
+            ValueError,
+            match="no indexable code chunks",
+        ):
+            ingest_repository_chunks(
+                db=db,
+                repository_id=1,
+                repository_path="workspace/test",
+                embedding_provider=provider,
+            )
 
-    assert result == {
-        "repository_id": 1,
-        "chunks_created": 0,
-    }
-    provider.embed_texts.assert_called_once_with([])
-    db.execute.assert_called_once()
+    provider.embed_texts.assert_not_called()
+    db.execute.assert_not_called()
     db.add_all.assert_not_called()
-    db.commit.assert_called_once()
+    db.commit.assert_not_called()
+
 
 def test_database_failure_rolls_back():
     db = MagicMock()

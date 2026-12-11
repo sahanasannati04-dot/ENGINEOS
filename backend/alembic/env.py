@@ -1,9 +1,8 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from app.db.session import engine
 
-from app.core.config import get_settings
 from app.db.base import Base
 from app.models.user import User
 from app.models.project import Project
@@ -16,26 +15,12 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 
-settings = get_settings()
-
-config.set_main_option(
-    "sqlalchemy.url",
-    (
-        f"postgresql+psycopg://"
-        f"ai_platform_user:"
-        f"{settings.postgres_password}"
-        f"@localhost:5432/"
-        f"ai_engineering_platform"
-    ),
-)
-
-
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     """Run migrations in offline mode."""
-    url = config.get_main_option("sqlalchemy.url")
+    url = engine.url
 
     context.configure(
         url=url,
@@ -50,11 +35,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in online mode."""
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = engine
 
     with connectable.connect() as connection:
         context.configure(

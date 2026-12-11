@@ -1,3 +1,4 @@
+
 from app.services.tools.tool_schemas import TOOL_SCHEMAS
 
 
@@ -11,7 +12,6 @@ EXPECTED_TOOLS = {
     "code_explanation",
     "code_modification",
     "test_execution",
-    "modification_validation",
 }
 
 
@@ -49,16 +49,14 @@ def test_required_parameters_exist_in_properties():
             assert parameter in properties
 
 
-def test_modification_validation_schema_is_safe():
-    schema = TOOL_SCHEMAS["modification_validation"]
+def test_modification_validation_is_not_exposed_to_ai():
+    assert "modification_validation" not in TOOL_SCHEMAS
 
-    properties = schema["parameters"]["properties"]
 
-    assert "repository_id" in properties
-    assert "modification_id" in properties
-    assert "test_target" in properties
+def test_code_modification_schema_only_allows_safe_ai_operations():
+    properties = TOOL_SCHEMAS["code_modification"]["parameters"]["properties"]
 
-    assert schema["parameters"]["required"] == [
-        "repository_id",
-        "modification_id",
-    ]
+    assert properties["operation"]["enum"] == ["context", "prepare"]
+    assert "original_content" not in properties
+    assert "applied_content" not in properties
+    assert "modification_id" not in properties

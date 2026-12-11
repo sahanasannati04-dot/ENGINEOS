@@ -59,9 +59,9 @@ class RepositoryWorkspaceService:
         if not workspace_path.exists():
             return False
 
-        return (
-            workspace_path / ".git"
-        ).exists()
+        return self.git_service.verify_repository(
+            workspace_path
+        )
 
     def delete_workspace(
         self,
