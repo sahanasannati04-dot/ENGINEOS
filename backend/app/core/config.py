@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_database: int = 0
     redis_password: str = ""
+    redis_ssl: bool = False
 
     cors_origins: str = (
         "http://localhost:3000,"

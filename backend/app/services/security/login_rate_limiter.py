@@ -36,6 +36,9 @@ def get_redis_client():
         port=settings.redis_port,
         db=settings.redis_database,
         password=settings.redis_password or None,
+        ssl=settings.redis_ssl,
+        ssl_cert_reqs="required",
+        ssl_check_hostname=settings.redis_ssl,
         socket_connect_timeout=2,
         socket_timeout=2,
     )
