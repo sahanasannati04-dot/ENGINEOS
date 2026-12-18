@@ -1,4 +1,3 @@
-
 # ENGINEOS — AI Software Engineering Agent Platform
 
 An AI-powered full-stack engineering platform for repository intelligence, intelligent code analysis, controlled code modification, automated validation, and engineering workflow automation.
@@ -29,6 +28,56 @@ The platform supports the software engineering lifecycle, from repository unders
 - **Index Synchronization:** Automatic repository reindexing after approved modifications and rollbacks.
 - **Developer Workspace:** Authentication, project management, repository management, and dedicated engineering interfaces.
 - **AI Reliability:** Model fallback, bounded retries, and persistent embedding checkpoints.
+
+## Application Screenshots
+
+### 1. Authentication
+
+Authentication interface for accessing the ENGINEOS developer workspace.
+
+![Authentication](screenshots/01-login.png)
+
+### 2. Developer Dashboard
+
+Centralized workspace for managing engineering projects and connected repositories.
+
+![Developer Dashboard](screenshots/02-dashboard.png)
+
+### 3. Repository Intelligence
+
+Repository management, source code indexing, and intelligent repository analysis.
+
+![Repository Intelligence](screenshots/03-repository.png)
+
+### 4. AI Engineering Agent
+
+Context-aware AI assistance for code understanding, analysis, and engineering tasks.
+
+![AI Engineering Agent](screenshots/04-ai-agent.png)
+
+### 5. Controlled Code Modification
+
+Code modification proposals with unified diff previews, human approval, modification history, and rollback capabilities.
+
+![Controlled Code Modification](screenshots/05-code-modification.png)
+
+### 6. Automated Validation
+
+Isolated Docker-based test execution with structured validation results and execution status.
+
+![Automated Validation](screenshots/06-validation.png)
+
+### 7. Engineering Workflow Automation
+
+Structured engineering plans, task execution, progress tracking, and approval management.
+
+![Engineering Workflow](screenshots/07-workflow.png)
+
+### 8. Engineering Report
+
+Consolidated engineering workflow results, recorded validation evidence, security findings, and downloadable reports.
+
+![Engineering Report](screenshots/08-engineering-report.png)
 
 ## System Architecture
 
@@ -87,6 +136,15 @@ ENGINEOS/
 ├── frontend/
 │   └── src/
 ├── infrastructure/
+├── screenshots/
+│   ├── 01-login.png
+│   ├── 02-dashboard.png
+│   ├── 03-repository.png
+│   ├── 04-ai-agent.png
+│   ├── 05-code-modification.png
+│   ├── 06-validation.png
+│   ├── 07-workflow.png
+│   └── 08-engineering-report.png
 ├── .github/workflows/
 ├── .env.example
 ├── compose.yaml
@@ -231,7 +289,9 @@ Repository intelligence primarily supports Python source code. AI operations dep
 ## Developer
 
 **Sahana Sannati**
+
 B.Tech — Computer Science and Design
+
 [GitHub Profile](https://github.com/sahanasannati04-dot)
 
 ## License
