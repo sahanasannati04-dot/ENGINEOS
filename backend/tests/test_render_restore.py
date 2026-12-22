@@ -48,7 +48,7 @@ def case(tmp_path, monkeypatch):
             db.execute(sa.text(sql), values)
 
     execute("CREATE TABLE repositories (id,workspace_id,url,default_branch,status)")
-    execute("CREATE TABLE code_modifications (repository_id)")
+    execute("CREATE TABLE code_modifications (repository_id, status)")
     execute("CREATE TABLE code_chunks (repository_id,path,start_line,end_line,content)")
     execute("INSERT INTO repositories VALUES (2,:wid,:url,'main','ready')", wid=WID, url=URL)
     execute("INSERT INTO code_chunks VALUES (2,'calculator.py',1,1,:src)", src=CONTENT)
@@ -83,7 +83,7 @@ def test_recreate_then_leave_local_edit_alone(case):
     "UPDATE repositories SET workspace_id='../escape'",
     "UPDATE repositories SET url='https://example.invalid'",
     "UPDATE repositories SET default_branch='dev'",
-    "INSERT INTO code_modifications VALUES(2)",
+    "INSERT INTO code_modifications VALUES(2,'applied')",
     "DELETE FROM code_chunks",
     "UPDATE code_chunks SET content='different'",
 ])
@@ -147,3 +147,8 @@ def test_live_git_with_local_fixture(tmp_path, monkeypatch):
     assert (dest / "calculator.py").read_text() == CONTENT
     with pytest.raises(rr.Refused, match="revision"):
         rr.fetch_clean(source.as_uri(), "main", "0" * 40, tmp_path / "reject")
+
+
+def test_restore_after_rollback(case):
+    case.sql("INSERT INTO code_modifications VALUES(2,'rolled_back')")
+    assert "Restored repository 2" in case.run()

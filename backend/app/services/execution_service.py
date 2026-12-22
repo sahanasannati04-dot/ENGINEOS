@@ -1,5 +1,8 @@
 
 from dataclasses import dataclass
+import os
+
+from app.services.sandbox.cloud_fixture import CloudFixture
 
 from app.services.sandbox.docker_sandbox import (
     DockerSandbox,
@@ -37,10 +40,11 @@ class RepositoryTestExecutionService:
         snapshot_service: RepositorySnapshotService | None = None,
     ):
 
+        self.cloud_id = os.environ.get('ENGINEOS_VERCEL_WORKSPACE_ID') if sandbox_service is None else None
         self.sandbox_service = (
             sandbox_service
             if sandbox_service is not None
-            else DockerSandbox()
+            else (CloudFixture() if self.cloud_id else DockerSandbox())
         )
 
         self.snapshot_service = (
@@ -74,6 +78,9 @@ class RepositoryTestExecutionService:
         command = self.build_test_command(
             test_target=test_target,
         )
+
+        if self.cloud_id:
+            self.sandbox_service.check_workspace(workspace_path, self.cloud_id)
 
         with self.snapshot_service.create_snapshot(
             workspace_path
