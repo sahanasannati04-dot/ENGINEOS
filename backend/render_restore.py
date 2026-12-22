@@ -1,4 +1,4 @@
-"""Recreate one missing, unmodified public GitHub checkout before Render starts.
+"""Recreate one missing public GitHub checkout before Render starts.
 
 Run --plan from backend/ to print a pinned Render start command. Restoration is
 opt-in. It never submits an indexing job, changes database rows, or runs code
@@ -96,11 +96,36 @@ def record(conn, text, rid, url, branch, lock=False):
     require(row is not None and tuple(row[1:]) == (url, branch, "ready"),
             "Expected a ready record with matching URL and branch")
     require(re.fullmatch(r"[0-9a-f]{32}", row[0] or ""), "Invalid workspace ID")
-    require(conn.execute(text(
-        "SELECT 1 FROM code_modifications WHERE repository_id = :rid "
-        "AND (status IS NULL OR status <> 'rolled_back') LIMIT 1"
-    ), params).first() is None, "Unresolved modification history. Manual review required")
+    if row[0] != os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
+        require(conn.execute(text(
+            "SELECT 1 FROM code_modifications WHERE repository_id = :rid "
+            "AND (status IS NULL OR status <> 'rolled_back') LIMIT 1"
+        ), params).first() is None, "Unresolved modification history. Manual review required")
     return row[0]
+
+
+def recover_fixture(conn, text, rid, staged):
+    # Only reconstruct persisted edits to the two existing demo files. Never
+    # treat a proposal as an approval or write into a live workspace.
+    edits = conn.execute(text(
+        "SELECT file_path, status, original_content, proposed_content, "
+        "applied_content, is_new_file, approved_at, applied_at, rolled_back_at "
+        "FROM code_modifications WHERE repository_id = :rid "
+        "AND (status IS NULL OR status NOT IN ('prepared', 'rolled_back')) "
+        "ORDER BY applied_at, id FOR UPDATE"
+    ), {"rid": rid})
+    for name, status, before, proposed, after, new, approval, applied, rollback in edits:
+        require(name in ("calculator.py", "test_calculator.py") and new is not None and not new
+                and status in ("applied", "validated", "validation_failed")
+                and approval is not None and applied is not None and rollback is None
+                and isinstance(after, str) and 0 < len(after.encode()) <= 65536
+                and after == proposed and isinstance(before, str),
+                "Unsupported modification history. Manual review required")
+        file = staged / name
+        require(not file.is_symlink() and file.is_file() and file.stat().st_nlink == 1
+                and file.read_text(encoding="utf-8") == before.replace("\r\n", "\n"),
+                "Fixture edit does not match previous contents")
+        file.write_bytes(after.encode("utf-8"))
 
 
 def restore(rid, url, branch, revision, engine, text, service, chunk_repository):
@@ -116,12 +141,14 @@ def restore(rid, url, branch, revision, engine, text, service, chunk_repository)
         staged = Path(tmp) / "checkout"
         fetch_clean(url, branch, revision, staged)
         fields = ("path", "start_line", "end_line", "content")
-        actual = Counter(tuple(getattr(c, key) for key in fields)
-                         for c in chunk_repository(str(staged)))
-        require(actual, "No indexable code")
         with engine.begin() as conn:
             require(record(conn, text, rid, url, branch, lock=True) == wid,
                     "Workspace ID changed")
+            if wid == os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
+                recover_fixture(conn, text, rid, staged)
+            actual = Counter(tuple(getattr(c, key) for key in fields)
+                             for c in chunk_repository(str(staged)))
+            require(actual, "No indexable code")
             stored = Counter(tuple(r) for r in conn.execute(text(
                 "SELECT path, start_line, end_line, content FROM code_chunks "
                 "WHERE repository_id = :rid"

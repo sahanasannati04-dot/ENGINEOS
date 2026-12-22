@@ -172,7 +172,7 @@ export default function Home() {
             <span>
               AI Software Engineering Agent Platform
             </span>
-            <span>Local development</span>
+            <span>{process.env.NODE_ENV === "development" ? "Local development" : "Cloud deployment"}</span>
           </footer>
         </div>
       </main>

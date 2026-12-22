@@ -1,6 +1,6 @@
 """Opt-in, restricted Vercel runner for the ENGINEOS calculator fixture.
 
-Not a general repository execution backend. Only deploy after live SDK verification.
+The bridge uses the Vercel deployment identity. Direct SDK use remains optional.
 """
 import io
 import os
@@ -49,6 +49,10 @@ class CloudFixture:
                     or not 0 < path.stat().st_size <= 65536):
                 raise SandboxExecutionError("Invalid fixture file.")
             data[name] = path.read_bytes()
+        key = os.environ.get("ENGINEOS_VALIDATION_KEY")
+        if key is not None:
+            from app.services.sandbox import cloud_bridge
+            return cloud_bridge.execute(data, key)
         if not all(os.getenv(key, "").strip() for key in (
                 "VERCEL_TOKEN", "VERCEL_PROJECT_ID", "VERCEL_TEAM_ID")):
             raise SandboxConfigurationError("Missing cloud sandbox credentials.")

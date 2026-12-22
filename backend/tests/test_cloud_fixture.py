@@ -11,6 +11,7 @@ from app.services.sandbox import cloud_fixture as cloud
 
 @pytest.fixture
 def vm(tmp_path, monkeypatch):
+    monkeypatch.delenv("ENGINEOS_VALIDATION_KEY", raising=False)
     wid = "a" * 32
     root = tmp_path / wid
     root.mkdir()
