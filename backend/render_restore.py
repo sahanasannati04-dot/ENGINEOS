@@ -97,8 +97,9 @@ def record(conn, text, rid, url, branch, lock=False):
             "Expected a ready record with matching URL and branch")
     require(re.fullmatch(r"[0-9a-f]{32}", row[0] or ""), "Invalid workspace ID")
     require(conn.execute(text(
-        "SELECT 1 FROM code_modifications WHERE repository_id = :rid LIMIT 1"
-    ), params).first() is None, "Modification history exists. Manual review required")
+        "SELECT 1 FROM code_modifications WHERE repository_id = :rid "
+        "AND (status IS NULL OR status <> 'rolled_back') LIMIT 1"
+    ), params).first() is None, "Unresolved modification history. Manual review required")
     return row[0]
 
 
