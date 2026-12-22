@@ -152,3 +152,36 @@ def test_live_git_with_local_fixture(tmp_path, monkeypatch):
 def test_restore_after_rollback(case):
     case.sql("INSERT INTO code_modifications VALUES(2,'rolled_back')")
     assert "Restored repository 2" in case.run()
+
+
+@pytest.fixture
+def history(case, monkeypatch):
+    monkeypatch.setenv("ENGINEOS_VERCEL_WORKSPACE_ID", WID)
+    for col in ("id", "file_path", "original_content", "proposed_content",
+                "applied_content", "is_new_file", "approved_at", "applied_at", "rolled_back_at"):
+        case.sql("ALTER TABLE code_modifications ADD COLUMN " + col)
+    case.sql("INSERT INTO code_modifications (repository_id,status) VALUES "
+             "(2,'prepared'),(2,'rolled_back')")
+    case.sql("INSERT INTO code_modifications VALUES "
+             "(2,'validated',1,'calculator.py',:original,'first','first',0,1,2,NULL),"
+             "(2,'applied',2,'calculator.py','first','second','second',0,3,4,NULL)",
+             original=CONTENT)
+    case.sql("UPDATE code_chunks SET content='second'")
+    return case
+
+
+def test_reconstructs_approved_chain_only(history):
+    assert "Restored repository" in history.run()
+    assert (history.target / "calculator.py").read_text() == "second"
+
+
+@pytest.mark.parametrize("change", [
+    "status='unknown'", "file_path='../outside.py'", "original_content='edited'",
+    "proposed_content='different'", "applied_content=NULL", "is_new_file=1",
+    "approved_at=NULL", "applied_at=NULL", "rolled_back_at=5", "status='prepared'",
+])
+def test_incomplete_history_never_installed(history, change):
+    history.sql("UPDATE code_modifications SET " + change + " WHERE id=2")
+    with pytest.raises(rr.Refused):
+        history.run()
+    assert not list(history.target.parent.iterdir())

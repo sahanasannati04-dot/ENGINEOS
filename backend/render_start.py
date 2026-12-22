@@ -61,6 +61,10 @@ def supervise():
             sys.executable, "-m", "uvicorn", "app.main:app",
             "--host", "0.0.0.0", "--port", os.environ["PORT"],
         ])
+        if os.getenv("ENGINEOS_VALIDATION_PROBE") not in (None, "", "off"):
+            from threading import Thread
+            from app.services.sandbox.validation_probe import run
+            Thread(target=run, name="validation-probe", daemon=True).start()
         while not stopping:
             for name, proc in processes.items():
                 if proc.poll() is not None:
