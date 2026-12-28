@@ -19,6 +19,12 @@ interface Props {
   onSelect?: (repository: Repository | null) => void;
 }
 
+function isStalled(repository: Repository) {
+  const stamp = repository.updated_at;
+  const utc = /Z$|[+-]\d\d:\d\d$/.test(stamp) ? stamp : stamp + "Z";
+  return repository.status === "pending" && Date.now() - Date.parse(utc) >= 600000;
+}
+
 export default function RepositoryWorkspace({
   projectId,
   onSelect,
@@ -198,6 +204,21 @@ export default function RepositoryWorkspace({
     }
   }
 
+  async function retryRepository(id: number) {
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await engineApi.retryRepository(id);
+      setMessage("Repository queued for indexing.");
+      await loadRepositories();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry indexing.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function deleteRepository(
     repository: Repository
   ) {
@@ -269,7 +290,8 @@ export default function RepositoryWorkspace({
           <h2>Repositories</h2>
 
           <p>
-            Connect and analyze software repositories.
+            Connect a public repository to analyze its code. Cloud tests support
+            up to 100 Python files (1 MiB total) using pytest and the standard library.
           </p>
         </div>
 
@@ -454,8 +476,9 @@ export default function RepositoryWorkspace({
                   "analyzing",
                 ].includes(status) && (
                   <p className="repository-processing">
-                    Repository ingestion is in progress.
-                    Status refreshes automatically during ingestion.
+                    {isStalled(repository)
+                      ? "Indexing has been pending for over 10 minutes. You can retry it."
+                      : "Indexing in progress. Status refreshes automatically."}
                   </p>
                 )}
 
@@ -467,6 +490,16 @@ export default function RepositoryWorkspace({
                 )}
 
                 <div className="repository-actions">
+                  {(status === "failed" || isStalled(repository)) && (
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      disabled={saving}
+                      onClick={() => void retryRepository(repository.id)}
+                    >
+                      Retry indexing
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="primary-button"

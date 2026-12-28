@@ -65,6 +65,18 @@ def supervise():
             from threading import Thread
             from app.services.sandbox.validation_probe import run
             Thread(target=run, name="validation-probe", daemon=True).start()
+        if os.getenv("ENGINEOS_RELEASE_PROBE", "").startswith("release-"):
+            from threading import Thread
+
+            def regression():
+                # A disposable child has separate settings, accounts and storage.
+                try:
+                    subprocess.run([sys.executable, "verify_release.py", "--live"],
+                                   check=True, timeout=420)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print("ENGINEOS release check stopped", type(exc).__name__, flush=True)
+
+            Thread(target=regression, name="release-check", daemon=True).start()
         while not stopping:
             for name, proc in processes.items():
                 if proc.poll() is not None:

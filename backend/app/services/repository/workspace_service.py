@@ -1,4 +1,5 @@
 from pathlib import Path
+from app.services.repository import revisions
 
 from app.services.repository.git_service import (
     GitRepositoryService,
@@ -34,9 +35,10 @@ class RepositoryWorkspaceService:
         self,
         workspace_id: str,
     ) -> Path:
-        return self.git_service.get_repository_path(
-            workspace_id
-        )
+        path = self.git_service.get_repository_path(workspace_id)
+        if revisions.enabled() and not path.exists():
+            revisions.recover(path)
+        return path
 
     def workspace_exists(
         self,
@@ -67,9 +69,11 @@ class RepositoryWorkspaceService:
         self,
         workspace_id: str,
     ) -> bool:
-        workspace_path = self.get_workspace_path(
-            workspace_id
-        )
+        if revisions.enabled():
+            workspace_path = self.git_service.get_repository_path(workspace_id)
+            revisions.forget(workspace_id)
+        else:
+            workspace_path = self.get_workspace_path(workspace_id)
 
         if not workspace_path.exists():
             return False

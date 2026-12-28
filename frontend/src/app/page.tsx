@@ -13,6 +13,8 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     let checking = false;
+    let connected = false;
+    const started = Date.now();
 
     async function checkHealth() {
       if (!active || checking || document.hidden) return;
@@ -23,6 +25,7 @@ export default function Home() {
         const result = await engineApi.health();
 
         if (active) {
+          connected = true;
           setBackendStatus(
             result.status === "healthy"
               ? "Connected"
@@ -31,7 +34,8 @@ export default function Home() {
         }
       } catch {
         if (active) {
-          setBackendStatus("Backend offline");
+          setBackendStatus(!connected && Date.now() - started < 60000
+            ? "Starting backend…" : "Backend offline");
         }
       } finally {
         checking = false;

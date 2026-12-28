@@ -1,4 +1,4 @@
-"""Server-only calculator validation. No user-provided commands or paths."""
+"""Authenticated, disposable Python test environments. No shell commands."""
 import base64
 import binascii
 import hmac
@@ -11,7 +11,7 @@ import threading
 import time
 
 FILES = ("calculator.py", "test_calculator.py")
-MAX_BODY = 176_000
+MAX_BODY = 1_500_000
 _seen = {}
 _lock = threading.Lock()
 
@@ -44,6 +44,41 @@ def authenticate(headers, body):
     return True
 
 
+def validate_files(files, target):
+    if not 1 <= len(files) <= 100 or sum(map(len, files.values())) > 1_048_576:
+        raise ValueError("Cloud validation accepts 1–100 Python files up to 1 MiB total.")
+    for name, content in files.items():
+        parts = name.split("/")
+        if (len(name) > 200 or len(parts) > 12 or not name.endswith(".py")
+                or len(content) > 262144 or b"\0" in content
+                or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", p)
+                       or p.lower().split(".")[0] in {"credentials", "secrets", "private_key"}
+                       for p in parts)):
+            raise ValueError("Unsupported Python source path or size.")
+    if target is not None:
+        if not isinstance(target, str) or len(target) > 400:
+            raise ValueError("Invalid test target.")
+        path, *nodes = target.split("::")
+        directory = not nodes and any(n.startswith(path + "/") for n in files)
+        if ((path not in files and not directory)
+                or any(not re.fullmatch(r"[a-zA-Z_]\w*", node) for node in nodes)):
+            raise ValueError("Unknown test target.")
+
+
+def unpack_project(payload):
+    if (type(payload) is not dict or set(payload) != {"version", "target", "files"}
+            or payload["version"] != 2 or type(payload["files"]) is not dict
+            or not 1 <= len(payload["files"]) <= 100):
+        raise ValueError
+    data = {}
+    for name, encoded in payload["files"].items():
+        if not isinstance(encoded, str):
+            raise ValueError
+        data[name] = base64.b64decode(encoded, validate=True)
+    validate_files(data, payload["target"])
+    return data, payload["target"]
+
+
 def unpack(body):
     files = json.loads(body)
     if type(files) is not dict or set(files) != set(FILES):
@@ -65,7 +100,7 @@ class _Output(io.BytesIO):
         return len(data)
 
 
-def run(data):
+def run(data, target="test_calculator.py"):
     from vercel.sandbox import sync as sdk
     policy = sdk.NetworkPolicy.custom(
         allow={"pypi.org": (), "files.pythonhosted.org": ()})
@@ -87,13 +122,17 @@ def run(data):
             stage = "isolate"
             box.update_network_policy(sdk.NetworkPolicy.deny_all())
             stage = "upload"
-            for name in FILES:
+            parents = sorted({"/tmp/fixture/" + n.rsplit("/", 1)[0]
+                              for n in data if "/" in n})
+            if parents:
+                box.run_command("mkdir", ["-p", "--", *parents], check=True)
+            for name in data:
                 box.fs.write_bytes("/tmp/fixture/" + name, data[name])
             out, err = _Output(), _Output()
             stage = "test"
             result = box.run_command(
                 "timeout", ["-k", "2s", "30s", python, "-m", "pytest",
-                            "-q", "test_calculator.py"],
+                            "-q", "--", *([target] if target else [])],
                 cwd="/tmp/fixture", kill_after=36, stdout=out, stderr=err,
                 check=False,
             )
@@ -124,18 +163,23 @@ class handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = self.headers.get("Content-Length", "")
-        if (not re.fullmatch("[0-9]{1,6}", length)
+        if (not re.fullmatch("[0-9]{1,7}", length)
                 or not 1 <= int(length) <= MAX_BODY):
             return self.reply(413, {"error": "invalid length"})
         raw = self.rfile.read(int(length))
         if len(raw) != int(length) or not authenticate(self.headers, raw):
             return self.reply(403, {"error": "forbidden"})
         try:
-            files = unpack(raw)
+            payload = json.loads(raw)
+            multi = isinstance(payload, dict) and "version" in payload
+            if multi:
+                files, target = unpack_project(payload)
+            else:
+                files = unpack(raw)
         except (ValueError, TypeError, binascii.Error, RecursionError):
             return self.reply(400, {"error": "invalid fixture"})
         try:
-            outcome = run(files)
+            outcome = run(files, target) if multi else run(files)
         except Exception:
             return self.reply(503, {"error": "sandbox unavailable"})
         self.reply(200, outcome)

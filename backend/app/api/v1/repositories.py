@@ -1,3 +1,4 @@
+from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -5,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user
 from app.db.session import get_db, engine
 from app.models.project import Project
-from app.models.repository import Repository
+from app.models.repository import Repository, utc_now_naive
 from app.models.user import User
 from app.schemas.repository import (
     RepositoryCreate,
@@ -99,6 +100,37 @@ async def create_repository(
             ),
         ) from exc
 
+    return repository
+
+
+@router.post("/{repository_id}/retry", response_model=RepositoryResponse)
+async def retry_repository(
+    repository_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    repository = db.scalar(
+        select(Repository).join(Project).where(
+            Repository.id == repository_id, Project.owner_id == current_user.id,
+        ).with_for_update(of=Repository)
+    )
+    if repository is None:
+        raise HTTPException(404, "Repository not found.")
+    now = utc_now_naive()
+    stale = (repository.status == "pending"
+             and repository.updated_at <= now - timedelta(minutes=10))
+    if repository.status != "failed" and not stale:
+        raise HTTPException(409, "Only failed or stalled pending jobs can be retried.")
+    repository_service.mark_pending(repository)
+    repository.updated_at = now
+    try:
+        db.flush()
+        await enqueue_repository_ingestion(repository_id=repository.id)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(503, "Could not reschedule repository ingestion.") from exc
+    db.refresh(repository)
     return repository
 
 

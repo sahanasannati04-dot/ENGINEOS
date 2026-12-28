@@ -67,9 +67,15 @@ def plan_command(rid, repo, branch, prefix):
             " && python render_start.py")
 
 
-def fetch_clean(url, branch, revision, dest):
-    git("clone", "--no-checkout", "--no-tags", "--single-branch", "--depth=1",
-        "--branch", branch, "--", url, str(dest))
+def fetch_clean(url, branch, revision, dest, *, pinned=False):
+    if pinned:
+        git("init", "--quiet", "--initial-branch", branch, str(dest))
+        git("remote", "add", "origin", url, cwd=dest)
+        git("fetch", "--quiet", "--depth=1", "--no-tags", "origin", revision, cwd=dest)
+        git("update-ref", "refs/heads/" + branch, revision, cwd=dest)
+    else:
+        git("clone", "--no-checkout", "--no-tags", "--single-branch", "--depth=1",
+            "--branch", branch, "--", url, str(dest))
     require(git("rev-parse", "--verify", "HEAD", cwd=dest) == revision,
             "Git revision changed")
     require(git("branch", "--show-current", cwd=dest) == branch and
@@ -83,7 +89,7 @@ def fetch_clean(url, branch, revision, dest):
     require(not git("status", "--porcelain", cwd=dest), "Checkout is not clean")
 
 
-def record(conn, text, rid, url, branch, lock=False):
+def record(conn, text, rid, url, branch, lock=False, pinned=False):
     params = {"rid": rid}
     if lock:
         require(conn.execute(text(
@@ -91,12 +97,12 @@ def record(conn, text, rid, url, branch, lock=False):
         ), params).scalar_one(), "Repository busy")
     row = conn.execute(text(
         "SELECT workspace_id, url, default_branch, status FROM repositories "
-        "WHERE id = :rid" + (" FOR UPDATE" if lock else "")
+        "WHERE id = :rid" + (" FOR UPDATE" if lock and not pinned else "")
     ), params).first()
     require(row is not None and tuple(row[1:]) == (url, branch, "ready"),
             "Expected a ready record with matching URL and branch")
     require(re.fullmatch(r"[0-9a-f]{32}", row[0] or ""), "Invalid workspace ID")
-    if row[0] != os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
+    if not pinned and row[0] != os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
         require(conn.execute(text(
             "SELECT 1 FROM code_modifications WHERE repository_id = :rid "
             "AND (status IS NULL OR status <> 'rolled_back') LIMIT 1"
@@ -104,33 +110,49 @@ def record(conn, text, rid, url, branch, lock=False):
     return row[0]
 
 
-def recover_fixture(conn, text, rid, staged):
-    # Only reconstruct persisted edits to the two existing demo files. Never
-    # treat a proposal as an approval or write into a live workspace.
+def recover_fixture(conn, text, rid, staged, *, python_project=False):
+    # Replay only committed, explicitly approved edits in a private staging tree.
     edits = conn.execute(text(
         "SELECT file_path, status, original_content, proposed_content, "
         "applied_content, is_new_file, approved_at, applied_at, rolled_back_at "
         "FROM code_modifications WHERE repository_id = :rid "
         "AND (status IS NULL OR status NOT IN ('prepared', 'rolled_back')) "
-        "ORDER BY applied_at, id FOR UPDATE"
+        "ORDER BY applied_at, id" + ("" if python_project else " FOR UPDATE")
     ), {"rid": rid})
     for name, status, before, proposed, after, new, approval, applied, rollback in edits:
-        require(name in ("calculator.py", "test_calculator.py") and new is not None and not new
+        if python_project:
+            from app.services.sandbox.cloud_python import validate_files
+            try:
+                validate_files({name: b""}, None)
+            except (ValueError, AttributeError):
+                raise Refused("Invalid replay path") from None
+        else:
+            require(name in ("calculator.py", "test_calculator.py") and not new,
+                    "Unexpected fixture file")
+        require(new is not None
                 and status in ("applied", "validated", "validation_failed")
                 and approval is not None and applied is not None and rollback is None
-                and isinstance(after, str) and 0 < len(after.encode()) <= 65536
+                and isinstance(after, str) and 0 < len(after.encode()) <= (262144 if python_project else 65536)
                 and after == proposed and isinstance(before, str),
                 "Unsupported modification history. Manual review required")
         file = staged / name
+        require(file.resolve().is_relative_to(staged.resolve())
+                and not any((staged / p).is_symlink() for p in file.relative_to(staged).parents), "Linked parent")
+        if new:
+            require(not before and not os.path.lexists(file), "Conflicting new file")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("xb") as out:
+                out.write(after.encode("utf-8"))
+            continue
         require(not file.is_symlink() and file.is_file() and file.stat().st_nlink == 1
                 and file.read_text(encoding="utf-8") == before.replace("\r\n", "\n"),
                 "Fixture edit does not match previous contents")
         file.write_bytes(after.encode("utf-8"))
 
 
-def restore(rid, url, branch, revision, engine, text, service, chunk_repository):
+def restore(rid, url, branch, revision, engine, text, service, chunk_repository, *, pinned=False):
     with engine.connect() as conn:
-        wid = record(conn, text, rid, url, branch)
+        wid = record(conn, text, rid, url, branch, pinned=pinned)
     target = Path(service.get_workspace_path(wid))
     require(target.name == wid, "Unexpected workspace layout")
     if os.path.lexists(target):
@@ -139,13 +161,20 @@ def restore(rid, url, branch, revision, engine, text, service, chunk_repository)
     # Same filesystem for a single rename. Only the private staging area is removed.
     with TemporaryDirectory(dir=target.parent, prefix=".restore-") as tmp:
         staged = Path(tmp) / "checkout"
-        fetch_clean(url, branch, revision, staged)
+        if pinned:
+            fetch_clean(url, branch, revision, staged, pinned=True)
+        else:
+            fetch_clean(url, branch, revision, staged)
         fields = ("path", "start_line", "end_line", "content")
         with engine.begin() as conn:
-            require(record(conn, text, rid, url, branch, lock=True) == wid,
+            # A caller may already own the row lock during approval. Serialize
+            # lazy restores with the same advisory lock as deletion/ingestion.
+            require(record(conn, text, rid, url, branch, lock=True, pinned=pinned) == wid,
                     "Workspace ID changed")
-            if wid == os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
-                recover_fixture(conn, text, rid, staged)
+            if pinned or wid == os.getenv("ENGINEOS_VERCEL_WORKSPACE_ID"):
+                recover_fixture(conn, text, rid, staged, python_project=(
+                    pinned or os.getenv("ENGINEOS_PYTHON_CLOUD") == "1"
+                ))
             actual = Counter(tuple(getattr(c, key) for key in fields)
                              for c in chunk_repository(str(staged)))
             require(actual, "No indexable code")

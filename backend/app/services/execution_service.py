@@ -1,6 +1,9 @@
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
+
+from app.services.sandbox.cloud_python import CloudPython
 
 from app.services.sandbox.cloud_fixture import CloudFixture
 
@@ -47,6 +50,10 @@ class RepositoryTestExecutionService:
             else (CloudFixture() if self.cloud_id else DockerSandbox())
         )
 
+        self.python_cloud = sandbox_service is None and os.getenv("ENGINEOS_PYTHON_CLOUD") == "1"
+        if self.python_cloud:
+            self.sandbox_service = CloudPython()
+
         self.snapshot_service = (
             snapshot_service
             if snapshot_service is not None
@@ -79,7 +86,9 @@ class RepositoryTestExecutionService:
             test_target=test_target,
         )
 
-        if self.cloud_id:
+        if self.python_cloud:
+            self.sandbox_service.check_workspace(workspace_path, Path(workspace_path).name)
+        elif self.cloud_id:
             self.sandbox_service.check_workspace(workspace_path, self.cloud_id)
 
         with self.snapshot_service.create_snapshot(
