@@ -174,6 +174,9 @@ def _ingest_repository_sync(
                 "No indexable code chunks were created."
             )
 
+        from app.services.repository import revisions
+        if revisions.enabled():
+            revisions.remember(repository, repository_path)
         repository_service.mark_ready(repository)
         db.commit()
 

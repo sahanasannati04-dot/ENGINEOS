@@ -1,4 +1,4 @@
-"""Send only the two validated files to our fixed production function."""
+"""Send validated Python files to our fixed production function."""
 import base64
 import hmac
 import json
@@ -15,12 +15,13 @@ from app.services.sandbox.sandbox_service import (
 ENDPOINT = "https://engineos.vercel.app/api/validate"
 
 
-def signed_request(data, key):
+def signed_request(data, key, *, target=None, multi=False):
     if not re.fullmatch("[a-f0-9]{64}", key):
         raise SandboxConfigurationError("Invalid validation key.")
-    body = json.dumps({name: base64.b64encode(data[name]).decode("ascii")
-                       for name in ("calculator.py", "test_calculator.py")},
-                      separators=(",", ":")).encode()
+    names = sorted(data) if multi else ("calculator.py", "test_calculator.py")
+    files = {n: base64.b64encode(data[n]).decode("ascii") for n in names}
+    payload = {"version": 2, "target": target, "files": files} if multi else files
+    body = json.dumps(payload, separators=(",", ":")).encode()
     stamp = str(int(time.time()))
     nonce = secrets.token_hex(16)
     signature = hmac.digest(
@@ -31,8 +32,8 @@ def signed_request(data, key):
                   "X-Engineos-Nonce": nonce, "X-Engineos-Signature": signature}
 
 
-def execute(data, key):
-    body, headers = signed_request(data, key)
+def execute(data, key, *, target=None, multi=False):
+    body, headers = signed_request(data, key, target=target, multi=multi)
     try:
         with httpx.stream("POST", ENDPOINT, content=body, headers=headers,
                           timeout=httpx.Timeout(110, connect=10), trust_env=False,

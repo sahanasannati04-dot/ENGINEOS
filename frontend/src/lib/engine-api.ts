@@ -466,6 +466,13 @@ export const engineApi = {
     );
   },
 
+  retryRepository(repositoryId: number): Promise<Repository> {
+    return request<Repository>(
+      `/repositories/${repositoryId}/retry`,
+      { method: "POST" }
+    );
+  },
+
   deleteRepository(
     repositoryId: number
   ): Promise<void> {
