@@ -1,33 +1,131 @@
-# ENGINEOS — AI Software Engineering Agent Platform
+# ENGINEOS
 
-An AI-powered full-stack engineering platform for repository intelligence, intelligent code analysis, controlled code modification, automated validation, and engineering workflow automation.
+Explore a Python repository, ask questions about its code, and review proposed changes before they reach the workspace.
 
-![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi)
-![Next.js](https://img.shields.io/badge/Next.js-Frontend-black?style=flat-square&logo=nextdotjs)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=flat-square&logo=postgresql)
-![Gemini](https://img.shields.io/badge/Google-Gemini-8E75B2?style=flat-square)
-![Docker](https://img.shields.io/badge/Docker-Sandbox-2496ED?style=flat-square&logo=docker)
-![Tests](https://img.shields.io/badge/Tests-794_Passed-success?style=flat-square)
+[Open the live workspace](https://engineos.vercel.app/) · [API health](https://engineos-3ftn.onrender.com/api/v1/health) · [Source](https://github.com/sahanasannati04-dot/ENGINEOS) · [CI runs](https://github.com/sahanasannati04-dot/ENGINEOS/actions/workflows/ci.yml)
 
-![CI](https://github.com/sahanasannati04-dot/ENGINEOS/actions/workflows/ci.yml/badge.svg)
+## Review a change
 
-## Overview
+1. Sign in, open a project, and select a repository you own. Index its source so the agent can retrieve relevant code.
+2. Ask the agent to explain a function or investigate a bug. When it prepares a change, open **Modification Review** and compare the original code, proposal, and diff.
+3. Choose **Reject proposal** and confirm to keep the original files unchanged. The proposal remains in history as rejected. Cancel the prompt to leave it pending.
+4. To apply a change instead, confirm that you reviewed it and choose **Approve and validate**. Inspect the validation result before continuing. Eligible applied changes can be rolled back.
 
-ENGINEOS integrates retrieval-augmented generation (RAG), semantic code search, AI agent orchestration, human-approved code modifications, and isolated test execution within a unified developer workspace.
+Only the owner can reject a prepared proposal awaiting approval. Concurrent approval and rejection requests compete for one decision. Rejecting a corrective proposal leaves the failed change for manual review.
 
-The platform supports the software engineering lifecycle, from repository understanding and bug investigation to implementation, validation, corrective recovery, and engineering reporting.
+## Architecture
 
-## Key Features
+| Component | Responsibility |
+|---|---|
+| Next.js and TypeScript on Vercel | Project dashboard, repository chat, diff review, workflow progress, and reports |
+| FastAPI on Render | Authentication, ownership checks, proposal state transitions, and validation coordination |
+| PostgreSQL and pgvector | Project and conversation history, code embeddings, and modification records |
+| Redis and ARQ | Background jobs for repository processing |
+| Python AST analysis and Gemini | Symbol discovery, context retrieval, explanations, and proposed edits |
+| Validation | Local Docker sandbox and a [cloud Python validation pilot](backend/VERCEL_SANDBOX_PILOT.md) with a narrower scope |
 
-- **Repository Intelligence:** Git ingestion, AST-based code analysis, semantic embeddings, hybrid retrieval, and persistent indexing recovery.
-- **AI Engineering Agent:** Context-aware code explanations, bug analysis, symbol inspection, intelligent tool orchestration, and conversation history.
-- **Controlled Code Modification:** Code generation, unified diff previews, explicit human approval, modification history, and rollback.
-- **Automated Validation:** Docker-based test execution, resource restrictions, execution timeouts, and corrective recovery proposals.
-- **Intelligent Workflows:** AI-generated engineering plans, task execution, approval management, security scanning, and structured reporting.
-- **Index Synchronization:** Automatic repository reindexing after approved modifications and rollbacks.
-- **Developer Workspace:** Authentication, project management, repository management, and dedicated engineering interfaces.
-- **AI Reliability:** Model fallback, bounded retries, and persistent embedding checkpoints.
+## Verification
+
+The [Reject proposal release](https://github.com/sahanasannati04-dot/ENGINEOS/pull/4) covered **894 backend cases**. Windows passed 892 and skipped two symlink cases. Both passed separately on Linux. Coverage includes cross-user access, conflicting decisions, recovery, and file preservation.
+
+[Release CI](https://github.com/sahanasannati04-dot/ENGINEOS/actions/runs/52525488761) passed migrations, regression tests, dependency audits, lint, type checks, and the production build. A local Chrome test verified cancellation and persisted rejection against an isolated PostgreSQL database.
+
+The deployed UI was checked with synthetic browser responses. The live API passed health and CORS checks and returned HTTP 401 for an unauthenticated rejection. Authenticated production rejection remains unverified because the API lacks complete test-account and project cleanup.
+
+## Getting Started
+
+### Prerequisites
+
+Python 3.13, Node.js 24, Git, PostgreSQL with pgvector, Redis, Docker, and a Google Gemini API key.
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/sahanasannati04-dot/ENGINEOS.git
+cd ENGINEOS
+```
+
+### 2. Configure the Backend
+
+Using Windows Command Prompt:
+
+```cmd
+python -m venv backend\.venv
+call backend\.venv\Scripts\activate.bat
+python -m pip install -r requirements.txt
+copy .env.example backend\.env
+```
+
+Configure the database credentials, JWT secret, Gemini API key, Redis settings, and CORS origins in `backend/.env`.
+
+Start PostgreSQL and Redis using local installations or the provided Docker Compose infrastructure. Ensure pgvector is enabled.
+
+For Docker Compose, create `.env.infrastructure` with matching `POSTGRES_PASSWORD` and `REDIS_PASSWORD` values, then run:
+
+```cmd
+docker compose --env-file .env.infrastructure up -d
+```
+
+The default Compose host ports are PostgreSQL `55432` and Redis `56379`. Use these ports in `DATABASE_URL` and `REDIS_PORT` in `backend/.env`. Keep both environment files private.
+
+### 3. Build the Sandbox
+
+From the project root:
+
+```cmd
+docker build -f backend/Dockerfile.sandbox -t engineos-sandbox:1.0 .
+```
+
+### 4. Start the Backend
+
+```cmd
+cd backend
+python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
+```
+
+### 5. Start the Background Worker
+
+In a separate backend terminal:
+
+```cmd
+call .venv\Scripts\activate.bat
+python -m arq app.services.queue.worker.WorkerSettings --verbose
+```
+
+### 6. Start the Frontend
+
+In a separate terminal from the project root:
+
+```cmd
+cd frontend
+npm ci --ignore-scripts
+npm run dev
+```
+
+| Service | URL |
+|---|---|
+| Developer Workspace | http://localhost:3000 |
+| API Documentation | http://127.0.0.1:8000/docs |
+| Health Endpoint | http://127.0.0.1:8000/api/v1/health |
+
+## Running checks
+
+Follow the [CI setup](.github/workflows/ci.yml) to create a disposable PostgreSQL instance with pgvector enabled and a separate database named `ai_engineering_platform_test`. Set `TEST_DATABASE_URL` explicitly. The test suite drops tables during cleanup. Use isolated databases for both application and test URLs.
+
+From the backend directory, run `python -m pytest tests -q`. From the frontend directory, run the following after installing dependencies.
+
+```bash
+npm audit --audit-level=low
+npm run lint
+npx --no-install next typegen
+npx --no-install tsc --noEmit
+npm run build
+```
+
+## Limitations
+
+Code analysis focuses on Python. Model availability affects AI features. Large-scale performance testing, crash recovery guarantees, and an independent production security assessment remain open.
 
 ## Application Screenshots
 
@@ -79,213 +177,6 @@ Consolidated engineering workflow results, recorded validation evidence, securit
 
 ![Engineering Report](screenshots/08-engineering-report.png)
 
-## System Architecture
-
-```mermaid
-flowchart TD
-    A[Developer] --> B[Next.js Frontend]
-    B --> C[FastAPI Backend]
-    C --> D[AI Engineering Agent]
-    C --> E[Repository Intelligence]
-    C --> F[Engineering Workflows]
-    E --> G[Redis and ARQ]
-    E --> H[(PostgreSQL and pgvector)]
-    D --> I[Google Gemini]
-    D --> J[Engineering Tools]
-    F --> J
-    J --> K[Code Modification]
-    K --> L[Human Approval]
-    L --> M[Apply and Reindex]
-    M --> N[Docker Validation]
-    N --> O{Tests Passed?}
-    O -->|Yes| P[Engineering Report]
-    O -->|No| Q[Corrective Recovery]
-    Q --> L
-```
-
-## Technology Stack
-
-| Layer | Technologies |
-|---|---|
-| Frontend | Next.js, React, TypeScript, Tailwind CSS |
-| Backend | Python, FastAPI |
-| Artificial Intelligence | Google Gemini, RAG, AI Tool Orchestration |
-| Code Intelligence | Python AST, Semantic Embeddings |
-| Database | PostgreSQL, pgvector, SQLAlchemy |
-| Background Processing | Redis, ARQ |
-| Authentication | JWT, Argon2 |
-| Database Migrations | Alembic |
-| Testing | pytest |
-| Infrastructure & CI | Docker, Docker Compose, GitHub Actions |
-
-## Repository Structure
-
-```text
-ENGINEOS/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── db/
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   └── services/
-│   ├── alembic/
-│   ├── tests/
-│   └── Dockerfile.sandbox
-├── frontend/
-│   └── src/
-├── infrastructure/
-├── screenshots/
-│   ├── 01-login.png
-│   ├── 02-dashboard.png
-│   ├── 03-repository.png
-│   ├── 04-ai-agent.png
-│   ├── 05-code-modification.png
-│   ├── 06-validation.png
-│   ├── 07-workflow.png
-│   └── 08-engineering-report.png
-├── .github/workflows/
-├── .env.example
-├── compose.yaml
-├── requirements.txt
-└── README.md
-```
-
-## Getting Started
-
-### Prerequisites
-
-Python 3.13, Node.js 24, Git, PostgreSQL with pgvector, Redis, Docker, and a Google Gemini API key.
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/sahanasannati04-dot/ENGINEOS.git
-cd ENGINEOS
-```
-
-### 2. Configure the Backend
-
-Using Windows Command Prompt:
-
-```cmd
-python -m venv backend\.venv
-call backend\.venv\Scripts\activate.bat
-python -m pip install -r requirements.txt
-copy .env.example backend\.env
-```
-
-Configure the database credentials, JWT secret, Gemini API key, Redis settings, and CORS origins in `backend/.env`.
-
-Start PostgreSQL and Redis using local installations or the provided Docker Compose infrastructure. Ensure pgvector is enabled.
-
-For Docker Compose, configure `.env.infrastructure` with PostgreSQL and Redis passwords, then run:
-
-```cmd
-docker compose --env-file .env.infrastructure up -d
-```
-
-The default Compose host ports are PostgreSQL `55432` and Redis `56379`. Update the backend configuration accordingly.
-
-### 3. Build the Sandbox
-
-From the project root:
-
-```cmd
-docker build -f backend/Dockerfile.sandbox -t engineos-sandbox:1.0 .
-```
-
-### 4. Start the Backend
-
-```cmd
-cd backend
-python -m alembic upgrade head
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
-```
-
-### 5. Start the Background Worker
-
-In a separate backend terminal:
-
-```cmd
-call .venv\Scripts\activate.bat
-python -m arq app.services.queue.worker.WorkerSettings --verbose
-```
-
-### 6. Start the Frontend
-
-In a separate terminal from the project root:
-
-```cmd
-cd frontend
-npm ci --ignore-scripts
-npm run dev
-```
-
-| Service | URL |
-|---|---|
-| Developer Workspace | http://localhost:3000 |
-| API Documentation | http://127.0.0.1:8000/docs |
-| Health Endpoint | http://127.0.0.1:8000/api/v1/health |
-
-## Engineering Workflow
-
-**Connect Repository → Index Code → Retrieve Context → Analyze → Propose Changes → Approve → Validate → Recover or Report**
-
-All repository modifications require explicit human approval before execution.
-
-## Testing & Quality Assurance
-
-Latest local verification: December 11, 2026.
-
-| Verification | Result |
-|---|---|
-| Backend Regression Tests | 794 Passed |
-| Frontend ESLint | Passed |
-| TypeScript Verification | Passed |
-| Production Build | Passed |
-| Dependency Integrity | Passed |
-| Dependency Vulnerability Audits | No Known Vulnerabilities Reported |
-| Database Migrations | Verified |
-| Docker Sandbox Execution | Verified |
-| Corrective Recovery | Verified |
-| Automatic Reindexing and Rollback | Verified |
-| Engineering Workflow | 7/7 Tasks Completed |
-
-Run backend tests from the backend directory:
-
-```bash
-python -m pytest tests -q
-```
-
-Database integration tests require a dedicated test database.
-
-GitHub Actions is configured for automated testing, dependency audits, migration checks, and frontend build verification.
-
-## Security
-
-- JWT authentication and Argon2 password hashing.
-- Repository ownership validation and login rate limiting.
-- Restricted repository URLs and workspace path validation.
-- Explicit human approval for code modifications.
-- Non-root, network-disabled Docker sandbox execution.
-- Read-only repository mounts and resource limits.
-- Repository security scanning and dependency audits.
-
-Sensitive credentials must remain outside version control.
-
-## Project Status
-
-Core functionality, end-to-end engineering workflows, and hosted GitHub Actions CI have been successfully verified.
-
-- Backend regression tests: 794 passed
-- Backend and frontend CI: Passed
-- Engineering workflow: 7/7 tasks completed
-- Cloud deployment: Pending
-
-Repository intelligence primarily supports Python source code. AI operations depend on external model availability. Full crash-atomic recovery, large-scale performance testing, and independent production security assessment remain pending.
-
 ## Developer
 
 **Sahana Sannati**
@@ -297,7 +188,3 @@ B.Tech — Computer Science and Design
 ## License
 
 No open-source license has been specified.
-
----
-
-**ENGINEOS — Repository Intelligence. AI Engineering. Controlled Execution.**
