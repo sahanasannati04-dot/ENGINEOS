@@ -2572,6 +2572,12 @@ button:disabled {
   border-color: #32694f;
 }
 
+.modification-workspace .modification-reject {
+  background: #40232d;
+  color: #ffadb7;
+  border-color: #78404c;
+}
+
 .modification-workspace .modification-rollback {
   background: #40232d;
   color: #ffadb7;

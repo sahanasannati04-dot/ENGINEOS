@@ -432,6 +432,7 @@ def test_other_user_cannot_ask_repository_question(
         ("GET", ""),
         ("GET", "/{modification_id}"),
         ("POST", "/{modification_id}/approve"),
+        ("POST", "/{modification_id}/reject"),
         ("POST", "/{modification_id}/rollback"),
         ("POST", "/{modification_id}/resolve-recovery"),
     ],

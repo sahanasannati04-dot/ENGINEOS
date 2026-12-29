@@ -24,6 +24,7 @@ interface Props {
 
 type ModificationAction =
   | "approve"
+  | "reject"
   | "rollback"
   | "resolve";
 
@@ -158,12 +159,24 @@ export default function ModificationWorkspace({
       return;
     }
 
+    if (
+      action === "reject" &&
+      (
+        selected.status !== "prepared" ||
+        !selected.approval_required
+      )
+    ) {
+      return;
+    }
+
     const confirmation =
       action === "approve"
         ? `Apply the reviewed changes to ${selected.file_path} and run validation?`
-        : action === "rollback"
-          ? `Roll back modification #${selected.modification_id}?`
-          : "Resolve the recovery state for this modification?";
+        : action === "reject"
+          ? `Reject proposal #${selected.modification_id}? The proposal will not be applied.`
+          : action === "rollback"
+            ? `Roll back modification #${selected.modification_id}?`
+            : "Resolve the recovery state for this modification?";
 
     if (!window.confirm(confirmation)) return;
 
@@ -203,6 +216,12 @@ export default function ModificationWorkspace({
 
       if (action === "approve") {
         response = await engineApi.approveModification(
+          projectId,
+          repositoryId,
+          modificationId,
+        );
+      } else if (action === "reject") {
+        response = await engineApi.rejectModification(
           projectId,
           repositoryId,
           modificationId,
@@ -546,6 +565,19 @@ export default function ModificationWorkspace({
                 }
               >
                 Approve and validate
+              </button>
+            )}
+
+            {canApprove && (
+              <button
+                type="button"
+                className="modification-reject"
+                disabled={busy}
+                onClick={() =>
+                  void performAction("reject")
+                }
+              >
+                Reject proposal
               </button>
             )}
 

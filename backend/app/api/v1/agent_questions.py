@@ -254,6 +254,113 @@ def ask_agent_question(
 
 
 @router.post(
+    "/{project_id}/{repository_id}/modifications/{modification_id}/reject",
+)
+def reject_code_modification(
+    project_id: int,
+    repository_id: int,
+    modification_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    repository = _get_owned_repository(
+        db=db,
+        project_id=project_id,
+        repository_id=repository_id,
+        user_id=current_user.id,
+    )
+
+    candidate = db.scalar(
+        select(CodeModification).where(
+            CodeModification.id == modification_id,
+            CodeModification.repository_id == repository.id,
+        )
+    )
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Modification not found.",
+        )
+
+    parent_id = candidate.parent_modification_id
+    parent = None
+
+    if parent_id is not None:
+        parent = _get_modification(
+            db=db,
+            repository_id=repository.id,
+            modification_id=parent_id,
+        )
+
+    modification = _get_modification(
+        db=db,
+        repository_id=repository.id,
+        modification_id=modification_id,
+    )
+
+    if modification.parent_modification_id != parent_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Modification linkage changed. Retry the request.",
+        )
+
+    if (
+        modification.status != "prepared"
+        or not modification.approval_required
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a prepared proposal awaiting approval can be rejected.",
+        )
+
+    if parent is not None and (
+        parent.status != "validation_failed"
+        or parent.recovery_status != "prepared"
+        or parent.rolled_back_at is not None
+        or modification.is_new_file
+        or parent.file_path != modification.file_path
+        or parent.applied_content != modification.original_content
+        or modification.recovery_attempt
+        != parent.recovery_attempt + 1
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The corrective proposal is no longer eligible for rejection.",
+        )
+
+    now = utc_now_naive()
+    modification.status = "rejected"
+    modification.approval_required = False
+    modification.updated_at = now
+
+    if parent is not None:
+        parent.recovery_status = "error"
+        parent.updated_at = now
+
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The proposal rejection could not be saved.",
+        ) from exc
+
+    db.refresh(modification)
+
+    return {
+        "repository_id": repository.id,
+        "modification_id": modification.id,
+        "file_path": modification.file_path,
+        "status": modification.status,
+        "rejected": True,
+        "applied": False,
+        "approval_required": False,
+    }
+
+
+@router.post(
     "/{project_id}/{repository_id}/modifications/{modification_id}/approve",
 )
 def approve_code_modification(
@@ -794,16 +901,21 @@ def resolve_modification_recovery(
                 detail="Invalid corrective modification linkage.",
             )
 
-        modification.recovery_status = "prepared"
-        corrective_modification_id = existing.id
-
-        next_action = (
-            "await_approval"
-            if existing.status == "prepared"
-            else "review_existing_correction"
-        )
-
-        approval_required = existing.status == "prepared"
+        if existing.status == "prepared":
+            modification.recovery_status = "prepared"
+            corrective_modification_id = existing.id
+            next_action = "await_approval"
+            approval_required = True
+        elif existing.status == "rejected":
+            modification.recovery_status = "error"
+            corrective_modification_id = None
+            next_action = "manual_review"
+            approval_required = False
+        else:
+            modification.recovery_status = "prepared"
+            corrective_modification_id = existing.id
+            next_action = "review_existing_correction"
+            approval_required = False
 
     else:
 
