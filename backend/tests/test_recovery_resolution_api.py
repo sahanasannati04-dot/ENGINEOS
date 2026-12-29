@@ -100,6 +100,35 @@ def test_resolve_existing_corrective_proposal(
     ctx.modification_service.apply_modification.assert_not_called()
 
 
+def test_rejected_corrective_proposal_resolves_to_manual_review(
+    resolution_context,
+):
+    ctx = resolution_context
+    correction = SimpleNamespace(
+        id=2,
+        repository_id=1,
+        file_path="example.py",
+        recovery_attempt=1,
+        original_content="value = 2\n",
+        is_new_file=False,
+        status="rejected",
+    )
+    ctx.db.scalar.side_effect = [
+        ctx.repository,
+        ctx.modification,
+        correction,
+    ]
+
+    response = ctx.client.post(RESOLUTION_URL)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["recovery_status"] == "error"
+    assert data["corrective_modification_id"] is None
+    assert data["approval_required"] is False
+    assert data["next_action"] == "manual_review"
+
+
 @pytest.mark.parametrize(
     "field,value",
     [

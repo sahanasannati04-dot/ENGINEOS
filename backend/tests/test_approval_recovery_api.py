@@ -16,6 +16,10 @@ APPROVAL_URL = (
     "/api/v1/agent-questions/1/1/modifications/1/approve"
 )
 
+REJECT_URL = (
+    "/api/v1/agent-questions/1/1/modifications/1/reject"
+)
+
 
 @pytest.fixture
 def approval_context(tmp_path):
@@ -38,6 +42,9 @@ def approval_context(tmp_path):
         file_path="example.py",
         status="prepared",
         recovery_status="not_started",
+        parent_modification_id=None,
+        recovery_attempt=0,
+        rolled_back_at=None,
         approval_required=True,
         original_content="value = 1\n",
         proposed_content="value = 2\n",
@@ -46,6 +53,7 @@ def approval_context(tmp_path):
         is_new_file=False,
         approved_at=None,
         applied_at=None,
+        updated_at=None,
     )
 
     db = MagicMock()
@@ -381,6 +389,94 @@ def test_approval_rejects_modification_without_required_approval(
     ctx.validation_service.validate_applied_modification.assert_not_called()
 
     ctx.recovery_service.analyze_failure.assert_not_called()
+
+
+def test_reject_prepared_modification(approval_context):
+    ctx = approval_context
+
+    response = ctx.client.post(REJECT_URL)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "repository_id": 1,
+        "modification_id": 1,
+        "file_path": "example.py",
+        "status": "rejected",
+        "rejected": True,
+        "applied": False,
+        "approval_required": False,
+    }
+
+    assert ctx.modification.status == "rejected"
+    assert ctx.modification.approval_required is False
+    ctx.db.commit.assert_called_once()
+    ctx.modification_service.apply_modification.assert_not_called()
+    ctx.modification_service.rollback_modification.assert_not_called()
+    ctx.validation_service.validate_applied_modification.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("state", "requires_approval"),
+    [
+        ("prepared", False),
+        ("applied", True),
+        ("validated", True),
+        ("validation_failed", True),
+        ("rolled_back", True),
+        ("rejected", False),
+    ],
+)
+def test_reject_requires_pending_approval(
+    approval_context, state, requires_approval,
+):
+    ctx = approval_context
+    ctx.modification.status = state
+    ctx.modification.approval_required = requires_approval
+
+    response = ctx.client.post(REJECT_URL)
+
+    assert response.status_code == 409
+    assert ctx.modification.status == state
+    assert ctx.modification.approval_required is requires_approval
+    ctx.db.commit.assert_not_called()
+    ctx.modification_service.apply_modification.assert_not_called()
+    ctx.validation_service.validate_applied_modification.assert_not_called()
+
+
+def test_reject_invalid_new_file_correction(approval_context):
+    ctx = approval_context
+    child = ctx.modification
+    child.parent_modification_id = 2
+    child.is_new_file = True
+    child.recovery_attempt = 1
+    parent = SimpleNamespace(
+        status="validation_failed",
+        recovery_status="prepared",
+        rolled_back_at=None,
+        file_path=child.file_path,
+        applied_content=child.original_content,
+        recovery_attempt=0,
+    )
+    ctx.db.scalar.side_effect = [ctx.repository, child, parent, child]
+
+    response = ctx.client.post(REJECT_URL)
+
+    assert response.status_code == 409
+    assert child.status == "prepared"
+    assert parent.recovery_status == "prepared"
+    ctx.db.commit.assert_not_called()
+
+
+def test_rejection_database_failure_is_reported(approval_context):
+    ctx = approval_context
+    ctx.db.commit.side_effect = RuntimeError(
+        "Database unavailable"
+    )
+
+    response = ctx.client.post(REJECT_URL)
+
+    assert response.status_code == 503
+    ctx.db.rollback.assert_called_once()
 
 
 

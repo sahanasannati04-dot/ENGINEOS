@@ -183,6 +183,7 @@ def concurrency_context(test_engine, tmp_path):
                 target=target,
                 modification_id=modification_id,
                 approval_url=f"{base_url}/approve",
+                reject_url=f"{base_url}/reject",
                 rollback_url=f"{base_url}/rollback",
                 validation=validation,
             )
@@ -237,6 +238,24 @@ def concurrent_requests(url):
         ])
 
 
+def concurrent_requests_pair(first_url, second_url):
+    barrier = Barrier(2)
+
+    def send_request(url):
+        with TestClient(app) as client:
+            barrier.wait(timeout=15)
+            response = client.post(url)
+            return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(send_request, first_url)
+        second = executor.submit(send_request, second_url)
+        return sorted([
+            first.result(timeout=60),
+            second.result(timeout=60),
+        ])
+
+
 def test_concurrent_approval_applies_only_once(
     concurrency_context,
 ):
@@ -266,6 +285,114 @@ def test_concurrent_approval_applies_only_once(
         assert modification.applied_content == "value = 2\n"
         assert modification.approved_at is not None
         assert modification.applied_at is not None
+
+
+def test_concurrent_rejection_transitions_only_once(
+    concurrency_context,
+):
+    ctx = concurrency_context
+
+    statuses = concurrent_requests(ctx.reject_url)
+
+    assert statuses == [200, 409]
+    assert ctx.target.read_text(encoding="utf-8") == "value = 1\n"
+    ctx.validation.assert_not_called()
+
+    with Session(ctx.engine) as db:
+        modification = db.get(
+            CodeModification,
+            ctx.modification_id,
+        )
+
+        assert modification.status == "rejected"
+        assert modification.approval_required is False
+        assert modification.approved_at is None
+        assert modification.applied_at is None
+
+
+def test_reject_corrective_proposal_resolves_parent_recovery(
+    concurrency_context,
+):
+    ctx = concurrency_context
+
+    with Session(ctx.engine) as db:
+        parent = db.get(
+            CodeModification,
+            ctx.modification_id,
+        )
+        parent.status = "validation_failed"
+        parent.applied_content = "value = 2\n"
+        parent.recovery_status = "prepared"
+        parent.recovery_attempt = 0
+
+        child = CodeModification(
+            repository_id=parent.repository_id,
+            parent_modification_id=parent.id,
+            recovery_attempt=1,
+            recovery_status="not_started",
+            file_path=parent.file_path,
+            is_new_file=False,
+            status="prepared",
+            original_content=parent.applied_content,
+            proposed_content="value = 3\n",
+            diff="-value = 2\n+value = 3\n",
+            approval_required=True,
+        )
+        db.add(child)
+        db.commit()
+        child_id = child.id
+
+    reject_url = ctx.reject_url.rsplit("/", 2)[0]
+    reject_url = f"{reject_url}/{child_id}/reject"
+
+    with TestClient(app) as client:
+        response = client.post(reject_url)
+
+    assert response.status_code == 200
+    assert ctx.target.read_text(encoding="utf-8") == "value = 1\n"
+
+    with Session(ctx.engine) as db:
+        parent = db.get(
+            CodeModification,
+            ctx.modification_id,
+        )
+        child = db.get(CodeModification, child_id)
+
+        assert parent.recovery_status == "error"
+        assert child.status == "rejected"
+        assert child.approval_required is False
+
+
+def test_concurrent_approval_and_rejection(
+    concurrency_context,
+):
+    ctx = concurrency_context
+
+    statuses = concurrent_requests_pair(
+        ctx.approval_url,
+        ctx.reject_url,
+    )
+
+    assert statuses == [200, 409]
+
+    with Session(ctx.engine) as db:
+        modification = db.get(
+            CodeModification,
+            ctx.modification_id,
+        )
+
+        file_content = ctx.target.read_text(encoding="utf-8")
+
+        if modification.status == "validated":
+            assert file_content == "value = 2\n"
+            assert modification.approved_at is not None
+            ctx.validation.assert_called_once()
+        else:
+            assert modification.status == "rejected"
+            assert file_content == "value = 1\n"
+            assert modification.approval_required is False
+            assert modification.approved_at is None
+            ctx.validation.assert_not_called()
 
 
 def test_concurrent_rollback_restores_only_once(

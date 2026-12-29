@@ -536,6 +536,20 @@ export const engineApi = {
     );
   },
 
+  rejectModification(
+    projectId: number,
+    repositoryId: number,
+    modificationId: number
+  ): Promise<ModificationResult> {
+    return post<ModificationResult>(
+      modificationPath(
+        projectId,
+        repositoryId,
+        modificationId
+      ) + "/reject"
+    );
+  },
+
   rollbackModification(
     projectId: number,
     repositoryId: number,
